@@ -48,64 +48,64 @@
           num: 1,
           zh: {
             title: "搜索，一触即达",
-            desc: "在顶部搜索框输入关键词，即时过滤分类与书签；左侧下拉框可切换已配置的搜索引擎，点击右侧“搜索”直达外部引擎。",
-            tip: "实测细节：输入关键词时自动显示 × 清空按钮，下方实时提示“当前内容 匹配 X 个分类, Y 个站点”。"
+            desc: "在搜索框输入关键词，页面会即时筛选分类与书签。点击左侧引擎按钮展开列表，选择后保留关键词；点击“网页搜索”或在输入框按 Enter，可在新标签页搜索网页。",
+            tip: "清除按钮由浏览器提供，外观可能不同；首页仅显示匹配结果。要选网页搜索引擎，需先配置至少两个引擎。"
           },
           en: {
             title: "Search & Filter Instantly",
-            desc: "Type in the top search bar to filter categories and bookmarks on the fly, or choose from the search engines configured on the left.",
-            tip: "Detail: Shows a clear (×) button while typing and a live 'Matched X categories, Y sites' counter right below."
+            desc: "Type in the search box to filter bookmarks instantly. Changing the engine on the left keeps your query. Click Web Search or press Enter in the field to search the web in a new tab.",
+            tip: "The browser provides the clear control, which may look different. The home page shows matching bookmarks; the engine picker requires at least two configured engines."
           }
         },
         {
           num: 2,
           zh: {
             title: "分类浏览与二级子分类切换",
-            desc: "点击顶部（或左侧）一级分类快速定位；带有 ▼ 的分类支持展开二级子分类胶囊（如 Ai服务 → ai子分类），横向点击即可切换组内书签。",
-            tip: "实测细节：当前激活的一级分类带有醒目的橙红色竖条标识，每个分类旁均显示站点数量统计。"
+            desc: "点击一级分类名称跳转到对应分组；带子分类的分类旁有独立 ▾ 按钮。点击它展开菜单，选择子分类后菜单关闭并显示该分类内容。",
+            tip: "主分类会定位到对应分组并重置到父分类；▾ 只开关菜单，不改变选中内容。选择子项后才切换到子分类。"
           },
           en: {
-            title: "Category Bar & Subcategory Tabs",
-            desc: "Click any primary category to filter. Categories with ▼ expand into horizontal secondary tags (e.g. Ai服务 → ai子分类) for quick switching.",
-            tip: "Detail: The active category pill features an orange-red vertical accent bar and displays its bookmark count."
+            title: "Category Bar & Subcategory Menu",
+            desc: "Click a primary category to jump to its group. Categories with children have a separate ▼ button; choose a child from the opened submenu.",
+            tip: "The primary category jumps to its group and selects the root. The separate arrow only toggles the submenu; choosing a child changes the selection."
           }
         },
         {
           num: 3,
           zh: {
             title: "书签卡片与右键“编辑”",
-            desc: "左键点击卡片直接打开目标网站；右键点击卡片弹出“编辑”菜单，管理员可在弹窗中修改所属分类、设为私密链接、切换 4 种图标源或删除。",
+            desc: "左键点书签卡片可打开网站。要修改书签，先右键点卡片，再左键点菜单中的“编辑”；管理员进入编辑弹窗，未登录时先提示登录。",
             tip: "实测细节：编辑弹窗支持 Favicon.im、文字图标、Google、Iconify 四种图标源，以及描述“始终显示 / 悬停显示 / 隐藏”。"
           },
           en: {
             title: "Bookmark Cards & Right-Click Edit",
-            desc: "Left-click a card to open the site. Right-click to open the 'Edit' menu, where admins can move categories, set Private Link, change icons, or delete.",
-            tip: "Detail: Supports 4 icon sources (Favicon.im, Text, Google, Iconify) and configurable description display policies."
+            desc: "Left-click a card to open its site. To change a bookmark, right-click the card and then left-click Edit. Admins see the editor; signed-out visitors are prompted to sign in first.",
+            tip: "The editor supports four icon sources and description policies for always shown, hover shown, or hidden."
           }
         },
         {
           num: 4,
           zh: {
             title: "Spotlight 全局快捷搜索",
-            desc: "任何时候按下 Ctrl+K（Mac 为 ⌘K）或 / 键，即可唤起居中 Spotlight 搜索面板，用 ↑ ↓ 方向键选择、Enter 键秒级打开。",
-            tip: "实测细节：Spotlight 右上角可一键切换“常用书签”，每条结果右侧均显示完整分类路径（如 Ai服务 / ai子分类）。"
+            desc: "在首页按 Ctrl+K（Mac 为 ⌘K）或 / 唤起 Spotlight，输入框自动聚焦。点击结果即可打开书签，也可用 ↑ ↓ 选择、Enter 打开。",
+            tip: "鼠标悬停结果行会高亮，左键点击才会打开；空查询时“常用书签”只是范围提示，结果显示书签所属的末级分类。"
           },
           en: {
             title: "Global Spotlight Search (Ctrl+K)",
-            desc: "Press Ctrl+K (⌘K on Mac) or / anywhere to summon the Spotlight dialog. Use ↑ ↓ arrow keys to select and Enter to launch.",
-            tip: "Detail: Includes a 'Frequent Bookmarks' pill at top-right and displays full category paths on every row."
+            desc: "On the home page, press Ctrl+K (⌘K on Mac) or / to open Spotlight and focus its search field. Click a result, or select it with ↑ ↓ and open it with Enter.",
+            tip: "Hovering a result highlights it; clicking opens it. 'Frequent Bookmarks' is a read-only scope label for an empty query, and rows show the leaf category."
           }
         },
         {
           num: 5,
           zh: {
             title: "个性化设置与实时预览",
-            desc: "在设置面板的 7 大选项卡中配置 22 套内置主题（13 套毛玻璃 + 9 套护眼纯色）、切换“详情/极简”卡片风格与“顶部/左侧”导航布局。",
+            desc: "管理员登录后打开“管理后台 → 站点设置 → 外观与卡片”。点击可见配色或书签卡片风格，右侧首页预览随即更新，无需先保存；导航位置在“布局与导航”中设置。",
             tip: "实测细节：修改外观、背景遮罩或“经常访问”展示数量后，可在保存前通过实时预览直接检查未保存效果。"
           },
           en: {
             title: "Personalization & Live Preview",
-            desc: "Configure 22 built-in themes (13 Glassmorphism + 9 Eye-Care solid), card styles (Detailed vs Minimal), and nav position across 7 settings tabs.",
+            desc: "After signing in, open Admin → Site Settings → Theme & Cards. Click a visible preset or bookmark card style to preview it before saving. Navigation position lives under Layout & Nav.",
             tip: "Detail: Preview unsaved theme, layout, and 'Frequently Visited' changes in real time before saving."
           }
         },
@@ -113,13 +113,13 @@
           num: 6,
           zh: {
             title: "开始使用吧！右上角随时回看",
-            desc: "点击右上角 ⋮ 展开操作菜单：？ 打开使用指南，A 切换主题，⚙ 进入管理员登录或管理后台。登录后可查看 Top 20 访问统计与书签导入。",
-            tip: "实测细节：关闭本窗口即自动记录已读（不再重复弹出），忘记操作时随时点右上角 ？ 图标回看。"
+            desc: "用鼠标时，悬停右上角的设置按钮，再左键点“？”打开指南；使用触屏时，先轻点设置按钮展开，再轻点“？”。",
+            tip: "关闭指南后会记为已读。操作组里还可以切换主题，或进入管理员登录和后台。"
           },
           en: {
             title: "You're All Set! Revisit Anytime",
-            desc: "Click the top-right ⋮ menu to reveal the ? Guide, A theme toggle, and ⚙ admin entry. After login, the admin panel includes Top 20 analytics and bookmark import.",
-            tip: "Detail: Closing this modal marks the guide as seen. Tap the top-right ? icon anytime to review."
+            desc: "With a mouse, hover over the top-right settings button, then left-click ? to open this guide. On a touchscreen, tap the settings button and then tap ?.",
+            tip: "Closing this guide marks it as seen. The same group includes theme and admin actions."
           }
         }
       ];
