@@ -5,7 +5,6 @@
       var STORAGE_KEY = "cf-navs:guide-seen";
       var currentStep = 0;
       var currentLang = "zh";
-      var animSeed = 0;
       var guideConfig = window.__CF_NAVS_GUIDE_CONFIG__ || null;
       var appearanceParams = new URLSearchParams(window.location.search);
       var isEmbedded = Boolean(guideConfig && guideConfig.embedded) ||
@@ -48,64 +47,64 @@
           num: 1,
           zh: {
             title: "搜索，一触即达",
-            desc: "在顶部搜索框输入关键词，即时过滤分类与书签；左侧下拉框可切换已配置的搜索引擎，点击右侧“搜索”直达外部引擎。",
-            tip: "实测细节：输入关键词时自动显示 × 清空按钮，下方实时提示“当前内容 匹配 X 个分类, Y 个站点”。"
+            desc: "在搜索框输入关键词，页面会即时筛选分类与书签。点击左侧引擎按钮展开列表，选择后保留关键词；点击“网页搜索”或在输入框按 Enter，可在新标签页搜索网页。",
+            tip: "清除按钮由浏览器提供，外观可能不同；首页仅显示匹配结果。要选网页搜索引擎，需先配置至少两个引擎。"
           },
           en: {
             title: "Search & Filter Instantly",
-            desc: "Type in the top search bar to filter categories and bookmarks on the fly, or choose from the search engines configured on the left.",
-            tip: "Detail: Shows a clear (×) button while typing and a live 'Matched X categories, Y sites' counter right below."
+            desc: "Type in the search box to filter bookmarks instantly. Changing the engine on the left keeps your query. Click Web Search or press Enter in the field to search the web in a new tab.",
+            tip: "The browser provides the clear control, which may look different. The home page shows matching bookmarks; the engine picker requires at least two configured engines."
           }
         },
         {
           num: 2,
           zh: {
             title: "分类浏览与二级子分类切换",
-            desc: "点击顶部（或左侧）一级分类快速定位；带有 ▼ 的分类支持展开二级子分类胶囊（如 Ai服务 → ai子分类），横向点击即可切换组内书签。",
-            tip: "实测细节：当前激活的一级分类带有醒目的橙红色竖条标识，每个分类旁均显示站点数量统计。"
+            desc: "点击一级分类名称跳转到对应分组；带子分类的分类旁有独立 ▾ 按钮。点击它展开菜单，选择子分类后菜单关闭并显示该分类内容。",
+            tip: "主分类会定位到对应分组并重置到父分类；▾ 只开关菜单，不改变选中内容。选择子项后才切换到子分类。"
           },
           en: {
-            title: "Category Bar & Subcategory Tabs",
-            desc: "Click any primary category to filter. Categories with ▼ expand into horizontal secondary tags (e.g. Ai服务 → ai子分类) for quick switching.",
-            tip: "Detail: The active category pill features an orange-red vertical accent bar and displays its bookmark count."
+            title: "Category Bar & Subcategory Menu",
+            desc: "Click a primary category to jump to its group. Categories with children have a separate ▼ button; choose a child from the opened submenu.",
+            tip: "The primary category jumps to its group and selects the root. The separate arrow only toggles the submenu; choosing a child changes the selection."
           }
         },
         {
           num: 3,
           zh: {
             title: "书签卡片与右键“编辑”",
-            desc: "左键点击卡片直接打开目标网站；右键点击卡片弹出“编辑”菜单，管理员可在弹窗中修改所属分类、设为私密链接、切换 4 种图标源或删除。",
+            desc: "左键点书签卡片可打开网站。要修改书签，先右键点卡片，再左键点菜单中的“编辑”；管理员进入编辑弹窗，未登录时先提示登录。",
             tip: "实测细节：编辑弹窗支持 Favicon.im、文字图标、Google、Iconify 四种图标源，以及描述“始终显示 / 悬停显示 / 隐藏”。"
           },
           en: {
             title: "Bookmark Cards & Right-Click Edit",
-            desc: "Left-click a card to open the site. Right-click to open the 'Edit' menu, where admins can move categories, set Private Link, change icons, or delete.",
-            tip: "Detail: Supports 4 icon sources (Favicon.im, Text, Google, Iconify) and configurable description display policies."
+            desc: "Left-click a card to open its site. To change a bookmark, right-click the card and then left-click Edit. Admins see the editor; signed-out visitors are prompted to sign in first.",
+            tip: "The editor supports four icon sources and description policies for always shown, hover shown, or hidden."
           }
         },
         {
           num: 4,
           zh: {
             title: "Spotlight 全局快捷搜索",
-            desc: "任何时候按下 Ctrl+K（Mac 为 ⌘K）或 / 键，即可唤起居中 Spotlight 搜索面板，用 ↑ ↓ 方向键选择、Enter 键秒级打开。",
-            tip: "实测细节：Spotlight 右上角可一键切换“常用书签”，每条结果右侧均显示完整分类路径（如 Ai服务 / ai子分类）。"
+            desc: "在首页按 Ctrl+K（Mac 为 ⌘K）或 / 唤起 Spotlight，输入框自动聚焦。点击结果即可打开书签，也可用 ↑ ↓ 选择、Enter 打开。",
+            tip: "鼠标悬停结果行会高亮，左键点击才会打开；空查询时“常用书签”只是范围提示，结果显示书签所属的末级分类。"
           },
           en: {
             title: "Global Spotlight Search (Ctrl+K)",
-            desc: "Press Ctrl+K (⌘K on Mac) or / anywhere to summon the Spotlight dialog. Use ↑ ↓ arrow keys to select and Enter to launch.",
-            tip: "Detail: Includes a 'Frequent Bookmarks' pill at top-right and displays full category paths on every row."
+            desc: "On the home page, press Ctrl+K (⌘K on Mac) or / to open Spotlight and focus its search field. Click a result, or select it with ↑ ↓ and open it with Enter.",
+            tip: "Hovering a result highlights it; clicking opens it. 'Frequent Bookmarks' is a read-only scope label for an empty query, and rows show the leaf category."
           }
         },
         {
           num: 5,
           zh: {
             title: "个性化设置与实时预览",
-            desc: "在设置面板的 7 大选项卡中配置 22 套内置主题（13 套毛玻璃 + 9 套护眼纯色）、切换“详情/极简”卡片风格与“顶部/左侧”导航布局。",
+            desc: "管理员登录后打开“管理后台 → 站点设置 → 外观与卡片”。点击可见配色或书签卡片风格，右侧首页预览随即更新，无需先保存；导航位置在“布局与导航”中设置。",
             tip: "实测细节：修改外观、背景遮罩或“经常访问”展示数量后，可在保存前通过实时预览直接检查未保存效果。"
           },
           en: {
             title: "Personalization & Live Preview",
-            desc: "Configure 22 built-in themes (13 Glassmorphism + 9 Eye-Care solid), card styles (Detailed vs Minimal), and nav position across 7 settings tabs.",
+            desc: "After signing in, open Admin → Site Settings → Theme & Cards. Click a visible preset or bookmark card style to preview it before saving. Navigation position lives under Layout & Nav.",
             tip: "Detail: Preview unsaved theme, layout, and 'Frequently Visited' changes in real time before saving."
           }
         },
@@ -113,42 +112,39 @@
           num: 6,
           zh: {
             title: "开始使用吧！右上角随时回看",
-            desc: "点击右上角 ⋮ 展开操作菜单：？ 打开使用指南，A 切换主题，⚙ 进入管理员登录或管理后台。登录后可查看 Top 20 访问统计与书签导入。",
-            tip: "实测细节：关闭本窗口即自动记录已读（不再重复弹出），忘记操作时随时点右上角 ？ 图标回看。"
+            desc: "用鼠标时，悬停右上角的设置按钮，再左键点“？”打开指南；使用触屏时，先轻点设置按钮展开，再轻点“？”。",
+            tip: "关闭指南后会记为已读。操作组里还可以切换主题，或进入管理员登录和后台。"
           },
           en: {
             title: "You're All Set! Revisit Anytime",
-            desc: "Click the top-right ⋮ menu to reveal the ? Guide, A theme toggle, and ⚙ admin entry. After login, the admin panel includes Top 20 analytics and bookmark import.",
-            tip: "Detail: Closing this modal marks the guide as seen. Tap the top-right ? icon anytime to review."
+            desc: "With a mouse, hover over the top-right settings button, then left-click ? to open this guide. On a touchscreen, tap the settings button and then tap ?.",
+            tip: "Closing this guide marks it as seen. The same group includes theme and admin actions."
           }
         }
       ];
 
-      // Reusable SVG Cursor + Click Ripples
-      function renderCursorGroup(cursorClass, r1Class, r2Class, r1Cx, r1Cy, r2Cx, r2Cy) {
-        var ripples = "";
-        if (r1Class) {
-          ripples += '<circle class="' + r1Class + '" cx="' + r1Cx + '" cy="' + r1Cy + '" r="4" fill="none" stroke="#e85d3f" stroke-width="2.5" />';
-        }
-        if (r2Class) {
-          ripples += '<circle class="' + r2Class + '" cx="' + r2Cx + '" cy="' + r2Cy + '" r="4" fill="none" stroke="#3d7a52" stroke-width="2.5" />';
-        }
+      // Reusable SVG cursor and one ring per demonstrated click.
+      function renderPointer(step, clicks) {
+        var targets = clicks.map(function ([number, targetX, targetY]) {
+          return '--click-' + number + ':' + targetX + 'px,' + targetY + 'px;';
+        }).join("");
+        var ripples = clicks.map(function ([number, targetX, targetY]) {
+          return '<circle class="anim-ripple' + number + '-s' + step + '" cx="' + targetX + '" cy="' + targetY + '" r="4" fill="none" stroke-width="2.5" />';
+        }).join("");
         return (
           ripples +
-          '<g class="' + cursorClass + '" style="pointer-events:none; filter: drop-shadow(0 4px 8px rgba(0,0,0,0.28));">' +
+          '<g class="anim-cursor-s' + step + '" style="' + targets + '">' +
             '<path d="M0,0 L0,20 L5.2,15.5 L9.2,24 L12.5,22.5 L8.5,14 L15,14 Z" fill="#1e293b" stroke="#ffffff" stroke-width="1.8" stroke-linejoin="round" />' +
           '</g>'
         );
       }
 
-      // Build Animated SVG for Each Step — Visually Verified & 100% Bilingual
+      // Build the illustrated SVG for the active step.
       function getStepSvg(stepIndex, lang) {
         var isEn = lang === "en";
-        var detailCardActive = currentCardStyle === "info";
-        var iconCardActive = currentCardStyle === "icon";
 
         if (stepIndex === 0) {
-          // STEP 1: HomeHeroSearch — Clean search input, right engine callout, live match count, always-visible cards
+          // STEP 1: Type to filter, then change the search engine without clearing the query.
           return (
             '<svg class="guide-stage-svg" viewBox="0 0 760 330" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="' + (isEn ? "Top Search Bar and Instant Filter" : "顶部搜索框与实时匹配过滤示意图") + '">' +
               '<rect width="760" height="330" rx="14" fill="#d7e4d3" />' +
@@ -156,7 +152,7 @@
               /* Mini Browser Header */
               '<rect x="20" y="14" width="720" height="28" rx="8" fill="rgba(255,255,255,0.72)" />' +
               '<circle cx="36" cy="28" r="4.5" fill="#ef4444"/><circle cx="50" cy="28" r="4.5" fill="#f59e0b"/><circle cx="64" cy="28" r="4.5" fill="#22c55e"/>' +
-              '<text x="380" y="32" text-anchor="middle" font-size="11" fill="#4e6151" font-weight="600">' + (isEn ? "CF-Navs 示例站点 — CF-Navs (Eye-Care Theme)" : "CF-Navs 示例站点 — CF-Navs（护眼主题）") + '</text>' +
+              '<text x="380" y="32" text-anchor="middle" font-size="11" fill="#4e6151" font-weight="600">' + (isEn ? "CF-Navs · Example site" : "CF-Navs · 示例站点") + '</text>' +
 
               /* Hero Title */
               '<text x="330" y="68" text-anchor="middle" font-size="17" font-weight="700" fill="#1f2d22">' + (isEn ? "CF-Navs (Eye-Care Theme)" : "CF-Navs（护眼主题）") + '</text>' +
@@ -168,77 +164,90 @@
               '<polygon points="93,105 85,101 85,109" fill="#e85d3f" />' +
 
               /* Main Search Bar Container (x=98..568, y=82..128) */
-              '<rect x="98" y="82" width="470" height="46" rx="13" fill="#ffffff" stroke="#3d7a52" stroke-width="2" />' +
+              '<rect class="anim-s1-focus" x="98" y="82" width="470" height="46" rx="13" fill="#ffffff" stroke="#b9d1be" stroke-width="2" />' +
 
               /* Left Search Engine Selector Button */
               '<rect x="106" y="89" width="118" height="32" rx="9" fill="#e6f1e8" stroke="#b9d1be" stroke-width="1" />' +
-              '<circle cx="122" cy="105" r="7" fill="#de5833" />' +
-              '<text x="122" y="109" text-anchor="middle" font-size="9" font-weight="800" fill="#fff">D</text>' +
-              '<text x="134" y="109" font-size="11.5" font-weight="700" fill="#1f2d22">Google ▾</text>' +
+              '<g class="anim-s1-engine-current">' +
+                '<circle cx="122" cy="105" r="7" fill="#4285f4" />' +
+                '<text x="122" y="109" text-anchor="middle" font-size="9" font-weight="800" fill="#fff">G</text>' +
+                '<text x="134" y="109" font-size="11.5" font-weight="700" fill="#1f2d22">Google ▾</text>' +
+              '</g>' +
+              '<g class="anim-s1-engine-selected">' +
+                '<circle cx="122" cy="105" r="7" fill="#008373" />' +
+                '<text x="122" y="109" text-anchor="middle" font-size="9" font-weight="800" fill="#fff">B</text>' +
+                '<text x="134" y="109" font-size="11.5" font-weight="700" fill="#1f2d22">Bing ▾</text>' +
+              '</g>' +
 
               /* Search Keyword Input Area (Clean typed keyword + caret) */
-              '<text x="238" y="110" font-size="14" font-weight="700" fill="#1f2d22">NodeLoc</text>' +
-              '<line x1="297" y1="95" x2="297" y2="115" stroke="#3d7a52" stroke-width="2" />' +
+              '<text class="anim-s1-placeholder" x="238" y="110" font-size="13" fill="#879589">' + (isEn ? "Type to filter bookmarks" : "输入关键词筛选收藏") + '</text>' +
+              '<text class="anim-s1-query" x="238" y="110" font-size="14" font-weight="700" fill="#1f2d22">NodeLoc</text>' +
+              '<line class="anim-s1-empty-caret" x1="236" y1="95" x2="236" y2="115" stroke="#3d7a52" stroke-width="2" />' +
+              '<line class="anim-s1-caret" x1="298" y1="95" x2="298" y2="115" stroke="#3d7a52" stroke-width="2" />' +
 
               /* Clear (×) Button + Search Submit Button */
-              '<circle cx="484" cy="105" r="9" fill="#edf3ee" />' +
-              '<text x="484" y="109" text-anchor="middle" font-size="12" font-weight="700" fill="#5a6d5d">×</text>' +
-              '<rect x="502" y="89" width="58" height="32" rx="9" fill="#3d7a52" />' +
-              '<text x="531" y="109" text-anchor="middle" font-size="12" font-weight="700" fill="var(--badge-text)">' + (isEn ? "Search" : "搜索") + '</text>' +
+              '<g class="anim-s1-clear">' +
+                '<circle cx="480" cy="105" r="9" fill="#edf3ee" />' +
+                '<text x="480" y="109" text-anchor="middle" font-size="12" font-weight="700" fill="#5a6d5d">×</text>' +
+              '</g>' +
+              '<g class="anim-s1-submit">' +
+                '<rect x="492" y="89" width="68" height="32" rx="9" fill="#3d7a52" />' +
+                '<text x="526" y="109" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--badge-text)">' + (isEn ? "Web Search" : "网页搜索") + '</text>' +
+              '</g>' +
 
-              /* Right Side Callout Card: Switchable Engines (Does NOT block cards below!) */
+              /* Web search is separate from filtering the bookmarks. */
               '<rect x="584" y="72" width="154" height="84" rx="12" fill="rgba(255,255,255,0.92)" stroke="#b8ccb9" stroke-width="1.2" />' +
-              '<text x="598" y="92" font-size="11" font-weight="700" fill="#3d7a52">' + (isEn ? "Switch Search Engine:" : "左侧可切换搜索引擎：") + '</text>' +
-              '<text x="598" y="111" font-size="11" font-weight="700" fill="#1f2d22">' + (isEn ? "● Google (Default)" : "● Google（默认）") + '</text>' +
-              '<text x="598" y="128" font-size="11" fill="#4e6151">' + (isEn ? "○ Bing Search" : "○ Bing 必应搜索") + '</text>' +
-              '<text x="598" y="145" font-size="11" fill="#4e6151">' + (isEn ? "Configure more in Settings" : "可在设置中管理") + '</text>' +
-              '<path d="M584,105 L570,105" stroke="#3d7a52" stroke-width="1.5" stroke-dasharray="3,3" />' +
+              '<text x="598" y="95" font-size="11" font-weight="700" fill="#3d7a52">' + (isEn ? "External web search" : "网页搜索") + '</text>' +
+              '<text x="598" y="115" font-size="10.5" fill="#4e6151">' + (isEn ? "Click or press Enter" : "点击按钮或按 Enter") + '</text>' +
+              '<text x="598" y="133" font-size="10.5" fill="#4e6151">' + (isEn ? "Results open in a new tab" : "结果会在新标签页打开") + '</text>' +
 
-              /* Real-Time Match Counter Pill Directly Below Search Box */
-              '<rect x="195" y="136" width="276" height="24" rx="12" fill="rgba(61,122,82,0.16)" />' +
-              '<text x="333" y="152" text-anchor="middle" font-size="11.5" font-weight="700" fill="#235334">' +
-                (isEn ? "• Current match: 2 categories, 3 sites" : "• 当前内容 匹配 2 个分类, 3 个站点") +
-              '</text>' +
-
-              /* Always-Visible Section Header: 经常访问 + Instant Filtered Results */
+              /* Non-matching cards disappear when the query is applied. */
               '<rect x="24" y="172" width="712" height="142" rx="14" fill="rgba(255,255,255,0.55)" />' +
-              '<text x="42" y="196" font-size="13" font-weight="700" fill="#1f2d22">' + (isEn ? "Instant Filtered Bookmarks & Frequently Visited (8 sites)" : "实时过滤匹配书签 & 经常访问（共 8 个站点）") + '</text>' +
+              '<text class="anim-s1-unfiltered" x="42" y="196" font-size="13" font-weight="700" fill="#1f2d22">' + (isEn ? "Bookmarks" : "书签区域") + '</text>' +
+              '<text class="anim-s1-results" x="42" y="196" font-size="13" font-weight="700" fill="#1f2d22">' + (isEn ? "Matching bookmarks" : "关键词匹配结果") + '</text>' +
 
               /* Card 1 (Matched & Highlighted) */
-              '<rect class="anim-card-s1" x="42" y="208" width="214" height="58" rx="12" fill="#ffffff" stroke="#3d7a52" stroke-width="2" />' +
+              '<rect x="42" y="208" width="214" height="58" rx="12" fill="#ffffff" stroke="#b9d1be" />' +
               '<rect x="54" y="219" width="36" height="36" rx="9" fill="#3d7a52" />' +
               '<text x="72" y="242" text-anchor="middle" font-size="13" font-weight="700" fill="var(--badge-text)">NL</text>' +
               '<text x="100" y="234" font-size="13" font-weight="700" fill="#1f2d22">NodeLoc</text>' +
-              '<text x="100" y="251" font-size="11" fill="#5e7261">' + (isEn ? "NodeLoc Forum · Matched" : "NodeLoc论坛 · 匹配关键词") + '</text>' +
+              '<text x="100" y="251" font-size="11" fill="#5e7261">' + (isEn ? "NodeLoc Forum" : "NodeLoc 论坛") + '</text>' +
 
-              /* Card 2 (Matched & Highlighted) */
-              '<rect class="anim-card-s1" x="272" y="208" width="214" height="58" rx="12" fill="#ffffff" stroke="#3d7a52" stroke-width="2" />' +
+              '<g class="anim-s1-unfiltered">' +
+              '<rect x="272" y="208" width="214" height="58" rx="12" fill="#ffffff" stroke="#b9d1be" />' +
               '<rect x="284" y="219" width="36" height="36" rx="9" fill="#24292f" />' +
               '<text x="302" y="242" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">GH</text>' +
-              '<text x="330" y="234" font-size="13" font-weight="700" fill="#1f2d22">' + (isEn ? "CF-Navs Repo" : "CF-Navs 项目地址") + '</text>' +
-              '<text x="330" y="251" font-size="11" fill="#5e7261">' + (isEn ? "GitHub Open Source" : "GitHub 开源仓库") + '</text>' +
+              '<text x="330" y="234" font-size="13" font-weight="700" fill="#1f2d22">CF-Navs</text>' +
+              '<text x="330" y="251" font-size="11" fill="#5e7261">' + (isEn ? "Open source project" : "开源项目") + '</text>' +
 
-              /* Card 3 (Matched) */
-              '<rect x="502" y="208" width="216" height="58" rx="12" fill="rgba(255,255,255,0.88)" stroke="rgba(255,255,255,0.95)" />' +
+              '<rect x="502" y="208" width="216" height="58" rx="12" fill="#ffffff" stroke="#b9d1be" />' +
               '<rect x="514" y="219" width="36" height="36" rx="9" fill="#f38020" />' +
               '<text x="532" y="242" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">CF</text>' +
-              '<text x="560" y="234" font-size="13" font-weight="700" fill="#1f2d22">' + (isEn ? "Cloudflare Console" : "Cloudflare 控制台") + '</text>' +
-              '<text x="560" y="251" font-size="11" fill="#5e7261">Workers &amp; D1 Database</text>' +
+              '<text x="560" y="234" font-size="13" font-weight="700" fill="#1f2d22">Cloudflare</text>' +
+              '<text x="560" y="251" font-size="11" fill="#5e7261">Workers &amp; D1</text>' +
+              '</g>' +
 
               /* Bottom Hint Row inside Stage */
               '<text x="42" y="294" font-size="11.5" fill="#3d7a52" font-weight="600">' +
-                (isEn ? "✓ Type keyword to filter local bookmarks immediately   |   ✓ Click 'Search' to query external engine" : "✓ 输入文字立即在当前页筛选分类与书签卡片   ｜   ✓ 点击右侧“搜索”按钮可使用所选引擎全网搜索") +
+                (isEn ? "Type to filter this page · Submit to search the web" : "输入关键词在当前页筛选 · 提交后才搜索网页") +
               '</text>' +
 
-              renderCursorGroup("anim-cursor-s1", "anim-ripple1-s1", "anim-ripple2-s1", 305, 105, 175, 105) +
+              '<g class="anim-s1-engine-menu">' +
+                '<rect x="106" y="124" width="118" height="54" rx="9" fill="#ffffff" stroke="#b9d1be" stroke-width="1.2" filter="drop-shadow(0 6px 12px rgba(0,0,0,0.12))" />' +
+                '<rect x="111" y="129" width="108" height="22" rx="6" fill="#e6f2ea" />' +
+                '<text x="120" y="144" font-size="10.5" font-weight="700" fill="#235334">' + (isEn ? "Google (current)" : "Google（当前）") + '</text>' +
+                '<rect class="anim-s1-engine-choice" x="111" y="153" width="108" height="20" rx="6" fill="#ffffff" />' +
+                '<text x="120" y="168" font-size="10.5" fill="#4a5d4d">' + (isEn ? "Bing Search" : "Bing 必应搜索") + '</text>' +
+              '</g>' +
+              renderPointer(1, [[1, 305, 105], [2, 164, 105], [3, 164, 162]]) +
             '</svg>'
           );
         }
 
         if (stepIndex === 1) {
-          // STEP 2: Single Cohesive Top Sticky Category Nav + Subcategory Horizontal Pills
+          // STEP 2: Jump to a category, then use its separate submenu toggle.
           return (
-            '<svg class="guide-stage-svg" viewBox="0 0 760 330" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="' + (isEn ? "Primary Category Bar and Secondary Subcategory Pills" : "一级分类导航栏与二级子分类横向切换示意图") + '">' +
+            '<svg class="guide-stage-svg" viewBox="0 0 760 330" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="' + (isEn ? "Click a category, then click the arrow and choose a subcategory" : "点击一级分类，再点击箭头并选择子分类") + '">' +
               '<rect width="760" height="330" rx="14" fill="#d7e4d3" />' +
 
               /* 1. Top Sticky Category Bar (Real CF-Navs 示例站点 Layout) */
@@ -247,52 +256,51 @@
               /* Pill 1: CF-Navs项目地址 5 */
               '<rect x="36" y="34" width="136" height="32" rx="9" fill="#edf3ec" />' +
               '<circle cx="52" cy="50" r="6" fill="#3d7a52" />' +
-              '<text x="64" y="54" font-size="11.5" font-weight="600" fill="#4a5d4d">CF-Navs项目 5</text>' +
+              '<text x="64" y="54" font-size="11.5" font-weight="600" fill="#4a5d4d">' + (isEn ? "CF-Navs Project 5" : "CF-Navs 项目 5") + '</text>' +
 
               /* Pill 2: 论坛导航 2 */
               '<rect x="180" y="34" width="90" height="32" rx="9" fill="#edf3ec" />' +
-              '<text x="225" y="54" text-anchor="middle" font-size="11.5" font-weight="600" fill="#4a5d4d">论坛导航 2</text>' +
+              '<text x="225" y="54" text-anchor="middle" font-size="11.5" font-weight="600" fill="#4a5d4d">' + (isEn ? "Forums 2" : "论坛导航 2") + '</text>' +
 
-              /* Pill 3 (ACTIVE): Ai服务 27 ▼ with Orange-Red Left Vertical Bar */
-              '<rect x="278" y="32" width="108" height="36" rx="10" fill="#ffffff" stroke="#3d7a52" stroke-width="1.8" />' +
-              '<rect x="285" y="41" width="4" height="18" rx="2" fill="#e85d3f" />' +
-              '<text x="296" y="54" font-size="12" font-weight="700" fill="#1f2d22">Ai服务 27 ▼</text>' +
+              /* Pill 3 (ACTIVE): the active root category surface matches top navigation. */
+              '<rect class="anim-s2-primary" x="278" y="32" width="108" height="36" rx="10" fill="#edf3ec" stroke="transparent" stroke-width="1.8" />' +
+              '<text x="289" y="54" font-size="10.5" font-weight="700" fill="#1f2d22">' + (isEn ? "AI" : "AI 服务") + '</text>' +
+              '<rect x="355" y="33" width="28" height="34" rx="7" fill="#edf3ec" stroke="#b9d1be" />' +
+              '<text x="369" y="54" text-anchor="middle" font-size="12" font-weight="700" fill="#4a5d4d">▾</text>' +
 
               /* Pill 4: MAC 45 */
               '<rect x="394" y="34" width="76" height="32" rx="9" fill="#edf3ec" />' +
               '<text x="432" y="54" text-anchor="middle" font-size="11.5" font-weight="600" fill="#4a5d4d">MAC 45</text>' +
 
-              /* Pill 5: 编程 54 ▼ */
+              /* Pill 5: Coding 54 */
               '<rect x="478" y="34" width="88" height="32" rx="9" fill="#edf3ec" />' +
-              '<text x="522" y="54" text-anchor="middle" font-size="11.5" font-weight="600" fill="#4a5d4d">编程 54 ▼</text>' +
+              '<text x="522" y="54" text-anchor="middle" font-size="11.5" font-weight="600" fill="#4a5d4d">' + (isEn ? "Coding 54" : "编程 54") + '</text>' +
 
               /* Pill 6: 学习 34 */
               '<rect x="574" y="34" width="78" height="32" rx="9" fill="#edf3ec" />' +
-              '<text x="613" y="54" text-anchor="middle" font-size="11.5" font-weight="600" fill="#4a5d4d">学习 34</text>' +
+              '<text x="613" y="54" text-anchor="middle" font-size="11.5" font-weight="600" fill="#4a5d4d">' + (isEn ? "Learning 34" : "学习 34") + '</text>' +
 
               /* Step 2 Badge on Right of Top Nav */
               '<circle cx="702" cy="50" r="15" fill="#e85d3f" />' +
               '<text x="702" y="55" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">2</text>' +
 
-              /* 2. Category Section Container with Secondary Sub-Category Horizontal Switch */
+              /* Category content scrolls into view independently of the pinned bar. */
+              '<g class="anim-s2-content">' +
               '<rect x="24" y="92" width="712" height="218" rx="16" fill="rgba(255,255,255,0.68)" stroke="rgba(255,255,255,0.85)" />' +
 
               /* Category Header Bar: Primary Pill + Secondary Subcategory Pills */
-              '<rect x="42" y="110" width="112" height="32" rx="9" fill="#3d7a52" />' +
-              '<text x="98" y="130" text-anchor="middle" font-size="12" font-weight="700" fill="var(--badge-text)">Ai服务 (27)</text>' +
-
-              /* Active Subcategory Pill */
-              '<rect x="164" y="110" width="116" height="32" rx="9" fill="#ffffff" stroke="#3d7a52" stroke-width="1.8" />' +
-              '<circle cx="180" cy="126" r="4" fill="#e85d3f" />' +
-              '<text x="228" y="130" text-anchor="middle" font-size="12" font-weight="700" fill="#1f2d22">ai子分类 5</text>' +
+              '<rect x="42" y="110" width="240" height="32" rx="9" fill="#f7faf7" stroke="#dce6dd" />' +
+              '<text class="anim-s2-parent-results" x="56" y="130" font-size="12" font-weight="700" fill="#4a5d4d">' + (isEn ? "AI Services · 27 bookmarks" : "AI 服务 · 27 个站点") + '</text>' +
+              '<g class="anim-s2-selected"><text x="56" y="130" font-size="12" font-weight="700" fill="#235334">' + (isEn ? "AI subcategory · 5 bookmarks (sample)" : "ai子分类 · 5 个站点（下方为示意）") + '</text></g>' +
 
               /* Callout Note on Right of Subcategory Row */
-              '<rect x="466" y="110" width="250" height="32" rx="8" fill="rgba(61,122,82,0.12)" />' +
-              '<text x="591" y="130" text-anchor="middle" font-size="11" font-weight="600" fill="#235334">' +
-                (isEn ? "↔ Click sub-tags to switch bookmarks" : "↔ 点击组内二级分类标签，横向切换书签") +
+              '<rect x="512" y="110" width="204" height="32" rx="8" fill="rgba(61,122,82,0.12)" />' +
+              '<text x="614" y="130" text-anchor="middle" font-size="11" font-weight="600" fill="#235334">' +
+                (isEn ? "Use the arrow in the bar to pick a child" : "点击导航栏的箭头选择子分类") +
               '</text>' +
 
               /* Bookmark Cards Grid inside Category Section (3x2 clean grid) */
+              '<g class="anim-s2-parent-cards">' +
               '<rect x="42" y="156" width="214" height="62" rx="12" fill="#ffffff" stroke="#b9d1be" />' +
               '<rect x="54" y="169" width="36" height="36" rx="9" fill="#10a37f" />' +
               '<text x="72" y="192" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">AI</text>' +
@@ -323,17 +331,43 @@
               '<text x="333" y="257" font-size="13" font-weight="700" fill="#1f2d22">Perplexity</text>' +
               '<text x="333" y="275" font-size="11" fill="#647868">' + (isEn ? "AI Answer Engine" : "AI 实时搜索引擎") + '</text>' +
 
-              '<rect x="504" y="230" width="214" height="62" rx="12" fill="rgba(255,255,255,0.65)" stroke="#b9d1be" stroke-dasharray="4,4" />' +
-              '<text x="611" y="258" text-anchor="middle" font-size="11.5" font-weight="700" fill="#3d7a52">' + (isEn ? "Supports Top Bar or Left Sidebar" : "支持“顶部固定”与“左侧悬浮”") + '</text>' +
-              '<text x="611" y="276" text-anchor="middle" font-size="11" fill="#5a6d5d">' + (isEn ? "Switchable in Settings → Layout" : "可在【设置 → 布局与导航】中切换") + '</text>' +
+              '</g>' +
 
-              renderCursorGroup("anim-cursor-s2", "anim-ripple1-s2", "anim-ripple2-s2", 312, 54, 236, 134) +
+              '<g class="anim-s2-child-results">' +
+              '<rect x="42" y="156" width="214" height="62" rx="12" fill="#ffffff" stroke="#b9d1be" />' +
+              '<rect x="54" y="169" width="36" height="36" rx="9" fill="#0ea5e9" />' +
+              '<text x="72" y="192" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">AI</text>' +
+              '<text x="102" y="183" font-size="13" font-weight="700" fill="#1f2d22">' + (isEn ? "AI Docs" : "AI 文档") + '</text>' +
+              '<text x="102" y="201" font-size="11" fill="#647868">' + (isEn ? "Example result" : "示意书签 · 结果示例") + '</text>' +
+
+              '<rect x="273" y="156" width="214" height="62" rx="12" fill="#ffffff" stroke="#b9d1be" />' +
+              '<rect x="285" y="169" width="36" height="36" rx="9" fill="#8b5cf6" />' +
+              '<text x="303" y="192" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">AI</text>' +
+              '<text x="333" y="183" font-size="13" font-weight="700" fill="#1f2d22">' + (isEn ? "AI Assistant" : "AI 助手") + '</text>' +
+              '<text x="333" y="201" font-size="11" fill="#647868">' + (isEn ? "Example result" : "示意书签 · 结果示例") + '</text>' +
+
+              '<rect x="504" y="156" width="214" height="62" rx="12" fill="#ffffff" stroke="#b9d1be" />' +
+              '<rect x="516" y="169" width="36" height="36" rx="9" fill="#10b981" />' +
+              '<text x="534" y="192" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">AI</text>' +
+              '<text x="564" y="183" font-size="13" font-weight="700" fill="#1f2d22">' + (isEn ? "AI Creation" : "AI 创作") + '</text>' +
+              '<text x="564" y="201" font-size="11" fill="#647868">' + (isEn ? "Example result" : "示意书签 · 结果示例") + '</text>' +
+              '<text x="380" y="250" text-anchor="middle" font-size="11" font-weight="600" fill="#5a6d5d">' + (isEn ? "Example · Now showing bookmarks in the child category" : "示意：已定位到该分类，显示所选子分类的书签") + '</text>' +
+              '</g>' +
+              '</g>' +
+
+              '<g class="anim-s2-submenu">' +
+                '<rect x="278" y="74" width="220" height="94" rx="10" fill="#ffffff" stroke="#b9d1be" stroke-width="1.2" filter="drop-shadow(0 6px 12px rgba(0,0,0,0.12))" />' +
+                '<rect class="anim-s2-submenu-hover" x="284" y="80" width="208" height="38" rx="6" fill="#ffffff" />' +
+                '<text class="anim-s2-child-hover" x="296" y="103" font-size="12" font-weight="700" fill="#235334">' + (isEn ? "AI subcategory" : "ai子分类") + ' <tspan font-size="10.5">5</tspan></text>' +
+                '<rect x="284" y="122" width="208" height="38" rx="6" fill="#ffffff" />' +
+                '<text x="296" y="145" font-size="12" fill="#4a5d4d">' + (isEn ? "AI tools" : "AI工具集") + ' <tspan font-size="10.5">22</tspan></text>' +
+              '</g>' +
+              renderPointer(2, [[1, 325, 50], [2, 369, 50], [3, 350, 99]]) +
             '</svg>'
           );
         }
 
         if (stepIndex === 2) {
-          // STEP 3: Bookmark Card + Real Right-Click Menu ("编辑") -> Crisp Edit Modal on Right
           var nodeLocBookmarkCard = currentCardStyle === "icon"
             ? '<rect x="114" y="56" width="70" height="70" rx="12" fill="var(--card-surface)" stroke="var(--accent)" stroke-width="2" />' +
               '<rect x="127" y="69" width="44" height="44" rx="11" fill="var(--accent)" />' +
@@ -350,19 +384,22 @@
               /* Left Column Header with Badge 3 */
               '<circle cx="42" cy="34" r="14" fill="#e85d3f" />' +
               '<text x="42" y="39" text-anchor="middle" font-size="12.5" font-weight="700" fill="#fff">3</text>' +
-              '<text x="64" y="39" font-size="13" font-weight="700" fill="#1f2d22">' + (isEn ? "① Right-click card → Click 'Edit'" : "① 左键打开网站 · 右键点击“编辑”") + '</text>' +
+              '<text x="64" y="39" font-size="11.5" font-weight="700" fill="#1f2d22">' + (isEn ? "Right-click card → Left-click Edit" : "右键点击卡片 → 左键点击“编辑”") + '</text>' +
 
               /* Card target reflects the configured information or icon-only style. */
               nodeLocBookmarkCard +
 
-              /* Real Right-Click Context Menu Below Card 1 (Single real item: "编辑", placed in dedicated gap y=136..180) */
-              '<rect x="148" y="136" width="124" height="44" rx="10" fill="#ffffff" stroke="#3d7a52" stroke-width="1.5" filter="drop-shadow(0 8px 16px rgba(0,0,0,0.12))" />' +
-              '<rect x="154" y="142" width="112" height="32" rx="7" fill="#e6f2ea" />' +
-              '<text x="210" y="162" text-anchor="middle" font-size="12.5" font-weight="700" fill="#235334">' + (isEn ? "Edit (编辑)" : "编辑") + '</text>' +
-
-              /* Arrow from "编辑" context menu pointing to Right Edit Modal */
-              '<path d="M276,158 L308,158" stroke="#e85d3f" stroke-width="2.2" stroke-linecap="round" />' +
-              '<polygon points="313,158 305,154 305,162" fill="#e85d3f" />' +
+              (currentCardStyle === "icon"
+                ? '<g class="anim-s3-context-menu">' +
+                    '<rect x="122" y="120" width="54" height="48" rx="10" fill="#ffffff" stroke="#3d7a52" stroke-width="1.5" filter="drop-shadow(0 8px 16px rgba(0,0,0,0.12))" />' +
+                    '<rect class="anim-s3-edit-hover" x="128" y="126" width="42" height="36" rx="7" fill="#e6f2ea" />' +
+                    '<text x="149" y="149" text-anchor="middle" font-size="12.5" font-weight="700" fill="#235334">' + (isEn ? "Edit" : "编辑") + '</text>' +
+                  '</g>'
+                : '<g class="anim-s3-context-menu">' +
+                    '<rect x="36" y="120" width="228" height="48" rx="10" fill="#ffffff" stroke="#3d7a52" stroke-width="1.5" filter="drop-shadow(0 8px 16px rgba(0,0,0,0.12))" />' +
+                    '<rect class="anim-s3-edit-hover" x="42" y="126" width="216" height="36" rx="7" fill="#e6f2ea" />' +
+                    '<text x="150" y="149" text-anchor="middle" font-size="12.5" font-weight="700" fill="#235334">' + (isEn ? "Edit" : "编辑") + '</text>' +
+                  '</g>') +
 
               /* Card 2 (Placed cleanly at y=200..268) */
               '<rect x="28" y="200" width="244" height="68" rx="14" fill="rgba(255,255,255,0.82)" />' +
@@ -376,22 +413,22 @@
               '</text>' +
 
               /* Right Side: Real Edit Bookmark Dialog (100% Crisp Opacity) */
+              '<g class="anim-s3-editor">' +
               '<rect x="318" y="22" width="418" height="286" rx="16" fill="#ffffff" stroke="#9ab59e" stroke-width="1.5" />' +
-              '<text x="338" y="48" font-size="13.5" font-weight="700" fill="#1f2d22">' + (isEn ? "② Edit Bookmark Modal (Category / Private / Icon)" : "② 编辑书签弹窗（修改分类 / 私密 / 图标 / 删除）") + '</text>' +
+              '<text x="338" y="48" font-size="13.5" font-weight="700" fill="#1f2d22">' + (isEn ? "Edit Bookmark · NodeLoc" : "编辑书签 · NodeLoc") + '</text>' +
               '<line x1="318" y1="60" x2="736" y2="60" stroke="#e5ede6" stroke-width="1" />' +
 
               /* Row 1: Category (Move) & Bookmark Title */
               '<rect x="338" y="72" width="184" height="34" rx="8" fill="#f4f8f5" stroke="#d0ded2" />' +
-              '<text x="348" y="93" font-size="11" font-weight="600" fill="#334636">' + (isEn ? "Category: CF-Navs ▾" : "所属分类：CF-Navs项目 ▾") + '</text>' +
+              '<text x="348" y="93" font-size="11" font-weight="600" fill="#334636">' + (isEn ? "Category: Forums ▾" : "所属分类：论坛导航 ▾") + '</text>' +
               '<rect x="532" y="72" width="184" height="34" rx="8" fill="#f4f8f5" stroke="#d0ded2" />' +
-              '<text x="542" y="93" font-size="11" font-weight="600" fill="#1f2d22">' + (isEn ? "Title: CF-Navs Repo" : "标题：CF-Navs 项目地址") + '</text>' +
+              '<text x="542" y="93" font-size="11" font-weight="600" fill="#1f2d22">' + (isEn ? "Title: NodeLoc" : "标题：NodeLoc") + '</text>' +
 
               /* Row 2: URL & Private Link Checkbox */
               '<rect x="338" y="116" width="234" height="34" rx="8" fill="#f4f8f5" stroke="#d0ded2" />' +
-              '<text x="348" y="137" font-size="11" fill="#4a5d4d">URL: CF-Navs 项目主页</text>' +
-              '<rect x="582" y="116" width="134" height="34" rx="8" fill="#e8f3ea" stroke="#3d7a52" stroke-width="1.2" />' +
-              '<rect x="592" y="126" width="14" height="14" rx="3" fill="#3d7a52" />' +
-              '<text x="599" y="137" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">✓</text>' +
+              '<text x="348" y="137" font-size="11" fill="#4a5d4d">URL: https://forum.example/</text>' +
+              '<rect x="582" y="116" width="134" height="34" rx="8" fill="#f4f8f5" stroke="#d0ded2" />' +
+              '<rect x="592" y="126" width="14" height="14" rx="3" fill="#fff" stroke="#9ab59e" />' +
               '<text x="612" y="137" font-size="11" font-weight="700" fill="#235334">' + (isEn ? "Private Link" : "设为私密链接") + '</text>' +
 
               /* Row 3: Icon Source (Favicon.im / 文字图标 / Google / Iconify) */
@@ -418,8 +455,9 @@
               '<text x="597" y="278" text-anchor="middle" font-size="11.5" font-weight="600" fill="#4a5d4d">' + (isEn ? "Cancel" : "取消") + '</text>' +
               '<rect x="640" y="258" width="76" height="32" rx="8" fill="#3d7a52" />' +
               '<text x="678" y="278" text-anchor="middle" font-size="11.5" font-weight="700" fill="#ffffff">' + (isEn ? "Save" : "保存") + '</text>' +
+              '</g>' +
 
-              renderCursorGroup("anim-cursor-s3", "anim-ripple1-s3", "anim-ripple2-s3", 155, 110, 215, 162) +
+              renderPointer(3, [[1, 155, 95], [2, currentCardStyle === "icon" ? 149 : 150, 144]]) +
             '</svg>'
           );
         }
@@ -462,185 +500,193 @@
               '<text x="36" y="284" font-size="11" fill="#a7f3d0" font-weight="600">' + (isEn ? "• Esc : Close Spotlight" : "• Esc 键：关闭搜索面板") + '</text>' +
 
               /* Right Panel: Centered White Spotlight Modal (x=218..738, y=24..306) */
+              '<g class="anim-s4-spotlight">' +
               '<rect x="218" y="24" width="520" height="282" rx="16" fill="#ffffff" filter="drop-shadow(0 18px 36px rgba(0,0,0,0.4))" />' +
 
               /* Top Search Input Bar inside Spotlight (x=236..720, y=40..84) */
               '<rect x="236" y="40" width="484" height="44" rx="11" fill="#f4f8f5" stroke="#3d7a52" stroke-width="1.8" />' +
               '<circle cx="256" cy="62" r="7" fill="none" stroke="#3d7a52" stroke-width="2" />' +
               '<line x1="261" y1="67" x2="266" y2="72" stroke="#3d7a52" stroke-width="2" stroke-linecap="round" />' +
-              '<text x="278" y="67" font-size="13.5" font-weight="600" fill="#1f2d22">' + (isEn ? "Search bookmarks..." : "搜索书签...") + '</text>' +
-              '<rect x="628" y="48" width="82" height="28" rx="14" fill="#e6f2ea" stroke="#b9d1be" />' +
-              '<text x="669" y="66" text-anchor="middle" font-size="11" font-weight="700" fill="#235334">' + (isEn ? "Frequent" : "常用书签") + '</text>' +
+              '<text class="anim-s4-placeholder" x="278" y="67" font-size="13.5" font-weight="600" fill="#7b8794">' + (isEn ? "Search bookmarks..." : "搜索书签…") + '</text>' +
+              '<g class="anim-s4-scope">' +
+                '<rect x="628" y="48" width="82" height="28" rx="14" fill="#e6f2ea" stroke="#b9d1be" />' +
+                '<text x="669" y="66" text-anchor="middle" font-size="11" font-weight="700" fill="#235334">' + (isEn ? "Frequent" : "常用书签") + '</text>' +
+              '</g>' +
 
-              /* Animated Selection Highlight Bar (Moves across Row 1 y=96, Row 2 y=140, Row 3 y=184) */
+              '<g class="anim-s4-results">' +
               '<rect class="anim-row-s4" x="236" y="96" width="484" height="38" rx="10" fill="#e8f2ff" stroke="#93c5fd" stroke-width="1.2" />' +
 
               /* Result Row 1 (y=96..134) */
               '<rect x="248" y="102" width="26" height="26" rx="7" fill="#24292f" />' +
               '<text x="261" y="119" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">GH</text>' +
-              '<text x="284" y="119" font-size="13" font-weight="700" fill="#1e293b">' + (isEn ? "CF-Navs Repository — GitHub" : "CF-Navs 项目地址 — GitHub 仓库") + '</text>' +
-              '<text x="706" y="119" text-anchor="end" font-size="11" font-weight="600" fill="#64748b">CF-Navs项目地址</text>' +
+              '<text x="284" y="119" font-size="13" font-weight="700" fill="#1e293b">' + (isEn ? "AI Documentation" : "AI 使用文档") + '</text>' +
+              '<text x="706" y="119" text-anchor="end" font-size="11" font-weight="600" fill="#64748b">' + (isEn ? "AI subcategory" : "ai子分类") + '</text>' +
 
               /* Result Row 2 (y=140..178) */
               '<rect x="248" y="146" width="26" height="26" rx="7" fill="#10a37f" />' +
               '<text x="261" y="163" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">AI</text>' +
-              '<text x="284" y="163" font-size="13" font-weight="700" fill="#1e293b">' + (isEn ? "ChatGPT — OpenAI Official" : "ChatGPT — OpenAI 官方对话") + '</text>' +
-              '<text x="706" y="163" text-anchor="end" font-size="11" font-weight="600" fill="#64748b">Ai服务 / ai子分类</text>' +
+              '<text x="284" y="163" font-size="13" font-weight="700" fill="#1e293b">' + (isEn ? "ChatGPT — AI Assistant" : "ChatGPT — AI 助手") + '</text>' +
+              '<text x="706" y="163" text-anchor="end" font-size="11" font-weight="600" fill="#64748b">' + (isEn ? "AI subcategory" : "ai子分类") + '</text>' +
 
               /* Result Row 3 (y=184..222) */
               '<rect x="248" y="190" width="26" height="26" rx="7" fill="#f38020" />' +
               '<text x="261" y="207" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">CF</text>' +
-              '<text x="284" y="207" font-size="13" font-weight="700" fill="#1e293b">' + (isEn ? "Cloudflare Workers & D1 Console" : "Cloudflare Workers & D1 控制台") + '</text>' +
-              '<text x="706" y="207" text-anchor="end" font-size="11" font-weight="600" fill="#64748b">编程 / 云服务</text>' +
+              '<text x="284" y="207" font-size="13" font-weight="700" fill="#1e293b">' + (isEn ? "AI Tools" : "AI 工具集") + '</text>' +
+              '<text x="706" y="207" text-anchor="end" font-size="11" font-weight="600" fill="#64748b">' + (isEn ? "AI tools" : "AI工具集") + '</text>' +
 
               /* Result Row 4 (y=228..266) */
               '<rect x="248" y="234" width="26" height="26" rx="7" fill="#3d7a52" />' +
               '<text x="261" y="251" text-anchor="middle" font-size="11" font-weight="700" fill="var(--badge-text)">NL</text>' +
-              '<text x="284" y="251" font-size="13" font-weight="700" fill="#1e293b">' + (isEn ? "NodeLoc Forum" : "NodeLoc论坛") + '</text>' +
-              '<text x="706" y="251" text-anchor="end" font-size="11" font-weight="600" fill="#64748b">论坛导航</text>' +
+              '<text x="284" y="251" font-size="13" font-weight="700" fill="#1e293b">' + (isEn ? "NodeLoc AI Community" : "NodeLoc AI 社区") + '</text>' +
+              '<text x="706" y="251" text-anchor="end" font-size="11" font-weight="600" fill="#64748b">' + (isEn ? "AI community" : "AI社区") + '</text>' +
+              '</g>' +
 
-              /* Bottom Status Bar (Exact match to CF-Navs 示例站点) */
+              /* Spotlight keyboard hints */
               '<line x1="218" y1="270" x2="738" y2="270" stroke="#e2e8f0" stroke-width="1" />' +
               '<text x="478" y="292" text-anchor="middle" font-size="12" font-weight="700" fill="#475569">' +
-                (isEn ? "↑ ↓ Select   •   Enter Open   •   Esc Close" : "↑ ↓ 选择   •   Enter 打开   •   Esc 关闭") +
+                (isEn ? "↑ ↓ Select   •   Hover &amp; click / Enter to open" : "↑ ↓ 选择 · 鼠标悬停高亮 · 左键点击打开") +
               '</text>' +
+              '</g>' +
+              '<g class="anim-s4-opened">' +
+                '<rect x="218" y="24" width="520" height="282" rx="16" fill="#f4f8f5" />' +
+                '<rect x="236" y="39" width="140" height="27" rx="8" fill="#ffffff" stroke="#b9d1be" />' +
+                '<text x="250" y="57" font-size="12" font-weight="700" fill="#1f2d22">ChatGPT</text>' +
+                '<text x="390" y="57" font-size="14" fill="#4a5d4d">+</text>' +
+                '<line x1="218" y1="76" x2="738" y2="76" stroke="#dce6dd" />' +
+                '<text x="478" y="162" text-anchor="middle" font-size="18" font-weight="700" fill="#1f2d22">ChatGPT</text>' +
+                '<text x="478" y="189" text-anchor="middle" font-size="12" fill="#4a5d4d">' + (isEn ? "Example: this bookmark opens in a new tab" : "示意：此书签在新标签页打开") + '</text>' +
+              '</g>' +
+              renderPointer(4, [[2, 410, 162]]) +
             '</svg>'
           );
         }
 
         if (stepIndex === 4) {
-          // STEP 5: SettingsPanel — 7 Real Tabs + 22 Themes + Card/Nav Toggles
-          var detailStyleFill = detailCardActive ? "var(--accent)" : "var(--pill-bg)";
-          var detailStyleText = detailCardActive ? "var(--badge-text)" : "var(--text-secondary)";
-          var iconStyleFill = iconCardActive ? "var(--accent)" : "var(--pill-bg)";
-          var iconStyleText = iconCardActive ? "var(--badge-text)" : "var(--text-secondary)";
+          var detailCardActive = currentCardStyle === "info";
+          var styleTargetX = detailCardActive ? 393 : 279;
+          var detailedPreview = '<rect x="598" y="158" width="112" height="36" rx="7" fill="#fff" fill-opacity=".88" />' +
+            '<rect x="605" y="167" width="18" height="18" rx="5" fill="#3d7a52" />' +
+            '<path d="M629 172h41 M629 180h63" stroke="#6f7f73" stroke-width="2.5" stroke-linecap="round" />' +
+            '<rect x="598" y="204" width="112" height="36" rx="7" fill="#fff" fill-opacity=".88" />' +
+            '<rect x="605" y="213" width="18" height="18" rx="5" fill="#2563eb" />' +
+            '<path d="M629 218h34 M629 226h57" stroke="#6f7f73" stroke-width="2.5" stroke-linecap="round" />';
+          var iconPreview = '<rect x="598" y="158" width="48" height="48" rx="7" fill="#fff" fill-opacity=".88" />' +
+            '<rect x="612" y="172" width="20" height="20" rx="5" fill="#3d7a52" />' +
+            '<rect x="658" y="158" width="48" height="48" rx="7" fill="#fff" fill-opacity=".88" />' +
+            '<rect x="672" y="172" width="20" height="20" rx="5" fill="#2563eb" />';
           return (
-            '<svg class="guide-stage-svg" viewBox="0 0 760 330" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="' + (isEn ? "Settings Panel and 22 Themes" : "设置面板 7 大选项卡与 22 套内置主题示意图") + '">' +
+            '<svg class="guide-stage-svg" viewBox="0 0 760 330" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="' + (isEn ? "Click visible color presets and a card style to update the live preview" : "点击可见配色和卡片风格后，首页实时预览随之更新") + '">' +
               '<defs>' +
-                '<linearGradient id="thOcean" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0f2137"/><stop offset="100%" stop-color="#2563eb"/></linearGradient>' +
-                '<linearGradient id="thAmethyst" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#24183e"/><stop offset="100%" stop-color="#9333ea"/></linearGradient>' +
-                '<linearGradient id="thEmber" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#221d1a"/><stop offset="100%" stop-color="#ea580c"/></linearGradient>' +
-                '<linearGradient id="thAurora" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0d2624"/><stop offset="100%" stop-color="#14b8a6"/></linearGradient>' +
+                '<linearGradient id="guideTeal" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#a5e6f7"/><stop offset="100%" stop-color="#d4f3ee"/></linearGradient>' +
+                '<linearGradient id="guideMist" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#d3eddc"/><stop offset="100%" stop-color="#dce9f7"/></linearGradient>' +
+                '<linearGradient id="guideCoral" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fbcbd2"/><stop offset="100%" stop-color="#dbefff"/></linearGradient>' +
               '</defs>' +
               '<rect width="760" height="330" rx="14" fill="#d7e4d3" />' +
 
               /* Main Settings Panel Window */
               '<rect x="22" y="16" width="716" height="298" rx="16" fill="#ffffff" stroke="#b8ccb9" stroke-width="1.5" />' +
 
-              /* Left 7 Tabs Sidebar (Exact 7 tabs from logged-in CF-Navs 示例站点) */
-              '<rect x="22" y="16" width="168" height="298" rx="16" fill="#f3f7f4" />' +
-              '<text x="40" y="44" font-size="13" font-weight="700" fill="#1f2d22">⚙ ' + (isEn ? "Settings (7 Tabs)" : "站点设置中心") + '</text>' +
+              '<circle cx="50" cy="44" r="14" fill="#e85d3f" />' +
+              '<text x="50" y="49" text-anchor="middle" font-size="12.5" font-weight="700" fill="#fff">5</text>' +
+              '<text x="74" y="48" font-size="12" font-weight="700" fill="#1f2d22">' + (isEn ? "Admin → Site Settings" : "管理后台 → 站点设置") + '</text>' +
+              '<rect x="264" y="31" width="120" height="26" rx="7" fill="#3d7a52" />' +
+              '<text x="324" y="48" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--badge-text)">' + (isEn ? "Theme &amp; Cards" : "外观与卡片") + '</text>' +
+              '<rect x="393" y="31" width="120" height="26" rx="7" fill="#f3f7f4" />' +
+              '<text x="453" y="48" text-anchor="middle" font-size="11" fill="#4a5d4d">' + (isEn ? "Layout &amp; Nav" : "布局与导航") + '</text>' +
+              '<line x1="38" y1="66" x2="720" y2="66" stroke="#dce6dd" />' +
 
-              '<text x="40" y="72" font-size="11.5" fill="#4a5d4d">' + (isEn ? "1. Site Info" : "1. 站点设置") + '</text>' +
-              '<rect x="32" y="84" width="148" height="28" rx="8" fill="#3d7a52" />' +
-              '<text x="44" y="102" font-size="11.5" font-weight="700" fill="var(--badge-text)">' + (isEn ? "2. Theme & Cards ✓" : "2. 外观与卡片 ✓") + '</text>' +
-              '<text x="40" y="130" font-size="11.5" fill="#4a5d4d">' + (isEn ? "3. Visual & Backdrop" : "3. 高级与视觉") + '</text>' +
-              '<text x="40" y="154" font-size="11.5" fill="#4a5d4d">' + (isEn ? "4. Layout & Nav" : "4. 布局与导航") + '</text>' +
-              '<text x="40" y="178" font-size="11.5" fill="#4a5d4d">' + (isEn ? "5. Search Engines" : "5. 搜索设置") + '</text>' +
-              '<text x="40" y="202" font-size="11.5" fill="#4a5d4d">' + (isEn ? "6. Custom CSS/JS" : "6. 自定义样式/脚本") + '</text>' +
-              '<text x="40" y="226" font-size="11.5" fill="#4a5d4d">' + (isEn ? "7. Account Security" : "7. 账号安全") + '</text>' +
+              '<text x="90" y="86" font-size="12" font-weight="700" fill="#1f2d22">' + (isEn ? "Glass themes" : "毛玻璃配色") + '</text>' +
+              '<rect x="90" y="94" width="154" height="44" rx="9" fill="url(#guideTeal)" />' +
+              '<text x="167" y="120" text-anchor="middle" font-size="11.5" font-weight="700" fill="#164e63">' + (isEn ? "Clear Teal" : "清透蓝绿") + '</text>' +
+              '<g class="anim-s5-selected-teal">' +
+                '<rect x="90" y="94" width="154" height="44" rx="9" fill="none" stroke="#155e75" stroke-width="2" />' +
+                '<circle cx="232" cy="105" r="4" fill="#155e75" />' +
+              '</g>' +
 
-              /* Step 5 Badge + Live Preview Pill */
-              '<circle cx="50" cy="272" r="14" fill="#e85d3f" />' +
-              '<text x="50" y="277" text-anchor="middle" font-size="12.5" font-weight="700" fill="#fff">5</text>' +
-              '<text x="72" y="276" font-size="11" font-weight="700" fill="#235334">' + (isEn ? "Live Preview" : "支持实时预览") + '</text>' +
+              '<rect x="258" y="94" width="154" height="44" rx="9" fill="url(#guideMist)" />' +
+              '<text x="335" y="120" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e4a41">' + (isEn ? "Mist Slate" : "晨雾石青") + '</text>' +
+              '<g class="anim-s5-selected-mist">' +
+                '<rect x="258" y="94" width="154" height="44" rx="9" fill="none" stroke="#0f766e" stroke-width="2" />' +
+                '<circle cx="400" cy="105" r="4" fill="#0f766e" />' +
+              '</g>' +
 
-              /* Right Panel: Glassmorphism Themes (13) */
-              '<text x="212" y="44" font-size="12" font-weight="700" fill="#1f2d22">' + (isEn ? "Glassmorphism Themes (13 Presets)" : "【毛玻璃】配色方案（共 13 套预设）") + '</text>' +
+              '<rect x="426" y="94" width="154" height="44" rx="9" fill="url(#guideCoral)" />' +
+              '<text x="503" y="120" text-anchor="middle" font-size="11.5" font-weight="700" fill="#702136">' + (isEn ? "Coral Sky" : "珊瑚晴空") + '</text>' +
 
-              '<rect x="212" y="56" width="118" height="60" rx="10" fill="url(#thOcean)" stroke="#3b82f6" stroke-width="2" />' +
-              '<text x="224" y="79" font-size="12" font-weight="700" fill="#fff">深海蔚蓝</text>' +
-              '<text x="224" y="98" font-size="10" fill="#bfdbfe">Deep Ocean</text>' +
+              '<text x="90" y="166" font-size="12" font-weight="700" fill="#1f2d22">' + (isEn ? "Eye-care solid themes" : "护眼纯色配色") + '</text>' +
 
-              '<rect x="342" y="56" width="118" height="60" rx="10" fill="url(#thAmethyst)" />' +
-              '<text x="354" y="79" font-size="12" font-weight="700" fill="#fff">紫晶破晓</text>' +
-              '<text x="354" y="98" font-size="10" fill="#e9d5ff">Amethyst</text>' +
+              '<rect x="90" y="176" width="154" height="44" rx="9" fill="#e8f0e3" stroke="#b9d1be" />' +
+              '<text x="167" y="202" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1f2d22">' + (isEn ? "Sage Green" : "纸页鼠尾草") + '</text>' +
 
-              '<rect x="472" y="56" width="118" height="60" rx="10" fill="url(#thEmber)" />' +
-              '<text x="484" y="79" font-size="12" font-weight="700" fill="#fff">余烬夜航</text>' +
-              '<text x="484" y="98" font-size="10" fill="#fed7aa">Ember Night</text>' +
+              '<rect x="258" y="176" width="154" height="44" rx="9" fill="#f1e2de" stroke="#cbb9af" />' +
+              '<text x="335" y="202" text-anchor="middle" font-size="11.5" font-weight="700" fill="#433024">' + (isEn ? "Warm Terracotta" : "温暖陶土") + '</text>' +
+              '<g class="anim-s5-selected-clay">' +
+                '<rect x="258" y="176" width="154" height="44" rx="9" fill="none" stroke="#94665f" stroke-width="2" />' +
+                '<circle cx="400" cy="187" r="4" fill="#94665f" />' +
+              '</g>' +
 
-              '<rect x="602" y="56" width="118" height="60" rx="10" fill="url(#thAurora)" />' +
-              '<text x="614" y="79" font-size="12" font-weight="700" fill="#fff">极光苔原</text>' +
-              '<text x="614" y="98" font-size="10" fill="#99f6e4">Aurora</text>' +
+              '<rect x="426" y="176" width="154" height="44" rx="9" fill="#f2e8d6" stroke="#b8a878" />' +
+              '<text x="503" y="202" text-anchor="middle" font-size="11.5" font-weight="700" fill="#3f3822">' + (isEn ? "Autumn Wheat" : "澄澈秋麦") + '</text>' +
 
-              /* Eye-Care Solid Themes (9 Presets) */
-              '<text x="212" y="142" font-size="12" font-weight="700" fill="#1f2d22">' + (isEn ? "Eye-Care Solid Theme Presets (9)" : "【护眼纯色】配色预设（共 9 套）") + '</text>' +
+              '<rect x="90" y="240" width="490" height="64" rx="11" fill="#f7faf7" stroke="#dce6dd" />' +
+              '<text x="104" y="260" font-size="11.5" font-weight="700" fill="#1f2d22">' + (isEn ? "Bookmark Card Style" : "书签卡片风格") + '</text>' +
+              '<g class="' + (detailCardActive ? "anim-s5-style-current" : "anim-s5-style-target") + '">' +
+                '<rect x="226" y="267" width="106" height="30" rx="8" />' +
+                '<text x="279" y="286" text-anchor="middle" font-size="11" font-weight="700">' + (isEn ? "Detailed" : "详情风格") + '</text>' +
+              '</g>' +
+              '<g class="' + (detailCardActive ? "anim-s5-style-target" : "anim-s5-style-current") + '">' +
+                '<rect x="340" y="267" width="106" height="30" rx="8" />' +
+                '<text x="393" y="286" text-anchor="middle" font-size="11" font-weight="700">' + (isEn ? "Minimal Icons" : "极简风格") + '</text>' +
+              '</g>' +
 
-              '<rect x="212" y="154" width="118" height="44" rx="10" fill="#d8e5d4" stroke="#3d7a52" stroke-width="2.2" />' +
-              '<text x="271" y="180" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1f2d22">' + (isEn ? "✓ Sage Green" : "✓ 纸页鼠尾草") + '</text>' +
+              '<rect x="590" y="75" width="130" height="229" rx="11" fill="#f7faf7" stroke="#dce6dd" />' +
+              '<text x="655" y="92" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1f2d22">' + (isEn ? "Live Preview" : "首页实时预览") + '</text>' +
+              '<rect class="anim-s5-preview-teal" x="594" y="100" width="122" height="168" rx="9" fill="url(#guideTeal)" />' +
+              '<rect class="anim-s5-preview-mist" x="594" y="100" width="122" height="168" rx="9" fill="url(#guideMist)" />' +
+              '<rect class="anim-s5-preview-clay" x="594" y="100" width="122" height="168" rx="9" fill="#f1e2de" />' +
+              '<rect x="598" y="105" width="112" height="48" rx="7" fill="#fff" fill-opacity=".9" />' +
+              '<text x="654" y="121" text-anchor="middle" font-size="10" font-weight="700" fill="#1f2d22">CF-Navs</text>' +
+              '<rect x="600" y="125" width="100" height="13" rx="5" fill="#edf3ec" />' +
+              '<g class="anim-s5-preview-current">' + (detailCardActive ? detailedPreview : iconPreview) + '</g>' +
+              '<g class="anim-s5-preview-target">' + (detailCardActive ? iconPreview : detailedPreview) + '</g>' +
+              '<text x="655" y="285" text-anchor="middle" font-size="10" fill="#4a5d4d">' + (isEn ? "Unsaved changes" : "未保存状态") + '</text>' +
 
-              '<rect x="342" y="154" width="118" height="44" rx="10" fill="#eadbcf" stroke="#c29b7f" />' +
-              '<text x="401" y="180" text-anchor="middle" font-size="11.5" font-weight="600" fill="#433024">' + (isEn ? "Warm Terracotta" : "温暖陶土") + '</text>' +
-
-              '<rect x="472" y="154" width="118" height="44" rx="10" fill="#ebe4cc" stroke="#b8a878" />' +
-              '<text x="531" y="180" text-anchor="middle" font-size="11.5" font-weight="600" fill="#3f3822">' + (isEn ? "Autumn Wheat" : "澄澈秋麦") + '</text>' +
-
-              '<rect x="602" y="154" width="118" height="44" rx="10" fill="#d5e2e8" stroke="#7fa1b2" />' +
-              '<text x="661" y="180" text-anchor="middle" font-size="11.5" font-weight="600" fill="#1e333d">' + (isEn ? "Sea Slate" : "静谧海岩") + '</text>' +
-
-              /* Card Style & Navigation Layout Options */
-              '<rect x="212" y="216" width="248" height="76" rx="11" fill="#f7faf7" stroke="#dce6dd" />' +
-              '<text x="226" y="238" font-size="11.5" font-weight="700" fill="#1f2d22">' + (isEn ? "Bookmark Card Style" : "书签卡片风格") + '</text>' +
-              '<rect x="226" y="250" width="106" height="30" rx="8" fill="' + detailStyleFill + '" />' +
-              '<text x="279" y="269" text-anchor="middle" font-size="11" font-weight="700" fill="' + detailStyleText + '">' + (detailCardActive ? "✓ " : "") + (isEn ? "Detailed" : "详情风格") + '</text>' +
-              '<rect x="340" y="250" width="106" height="30" rx="8" fill="' + iconStyleFill + '" />' +
-              '<text x="393" y="269" text-anchor="middle" font-size="11" font-weight="' + (iconCardActive ? "700" : "400") + '" fill="' + iconStyleText + '">' + (iconCardActive ? "✓ " : "") + (isEn ? "Minimal Icons" : "极简纯图标") + '</text>' +
-
-              '<rect x="472" y="216" width="248" height="76" rx="11" fill="#f7faf7" stroke="#dce6dd" />' +
-              '<text x="486" y="238" font-size="11.5" font-weight="700" fill="#1f2d22">' + (isEn ? "Category Nav Position" : "分类导航显示位置") + '</text>' +
-              '<rect x="486" y="250" width="106" height="30" rx="8" fill="#3d7a52" />' +
-              '<text x="539" y="269" text-anchor="middle" font-size="11" font-weight="700" fill="var(--badge-text)">' + (isEn ? "✓ Top Sticky" : "✓ 顶部固定") + '</text>' +
-              '<rect x="600" y="250" width="106" height="30" rx="8" fill="#e9f0ea" />' +
-              '<text x="653" y="269" text-anchor="middle" font-size="11" fill="#4a5d4d">' + (isEn ? "Left Sidebar" : "左侧悬浮") + '</text>' +
-
-              renderCursorGroup("anim-cursor-s5", "anim-ripple1-s5", "anim-ripple2-s5", 275, 90, 275, 180) +
+              renderPointer(5, [[1, 335, 116], [2, 335, 198], [3, styleTargetX, 282]]) +
             '</svg>'
           );
         }
 
-        // STEP 6: Top-Right Circular Floating Action Buttons (⋮ -> ?, A, ⚙) + Bottom-Right ^ + Admin Features
         return (
-          '<svg class="guide-stage-svg" viewBox="0 0 760 330" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="' + (isEn ? "Top-Right Floating Circular Buttons and Admin Overview" : "右上角圆形浮动菜单与后台管理功能概览示意图") + '">' +
+          '<svg class="guide-stage-svg" viewBox="0 0 760 330" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="' + (isEn ? "Hover over Settings, then click ? to reopen the guide" : "悬停设置按钮，再点击问号重新打开指南") + '">' +
             '<rect width="760" height="330" rx="14" fill="#d7e4d3" />' +
 
-            /* Top Navigation Bar with Right ⋮ Trigger Button (cx=702, cy=46) */
+            /* Top Navigation Bar with Right Settings Trigger */
             '<rect x="24" y="20" width="712" height="52" rx="14" fill="rgba(255,255,255,0.9)" stroke="#ffffff" />' +
             '<rect x="38" y="34" width="96" height="26" rx="7" fill="#ffffff" stroke="#3d7a52" />' +
             '<rect x="43" y="40" width="3" height="14" rx="1.5" fill="#e85d3f" />' +
             '<text x="53" y="51" font-size="11" font-weight="700" fill="#1f2d22">' + (isEn ? "All Bookmarks" : "全部导航") + '</text>' +
-            '<text x="150" y="51" font-size="11" font-weight="600" fill="#4a5d4d">CF-Navs项目 5</text>' +
-            '<text x="252" y="51" font-size="11" font-weight="600" fill="#4a5d4d">Ai服务 27 ▼</text>' +
+            '<text x="150" y="51" font-size="11" font-weight="600" fill="#4a5d4d">' + (isEn ? "CF-Navs Project 5" : "CF-Navs 项目 5") + '</text>' +
+            '<text x="272" y="51" font-size="11" font-weight="600" fill="#4a5d4d">' + (isEn ? "AI Services 27" : "AI 服务 27") + '</text>' +
 
-            /* Top-Right ⋮ Button */
-            '<circle cx="702" cy="46" r="17" fill="#e6f2ea" stroke="#3d7a52" stroke-width="1.5" />' +
-            '<circle cx="702" cy="40" r="1.8" fill="#1f2d22" />' +
-            '<circle cx="702" cy="46" r="1.8" fill="#1f2d22" />' +
-            '<circle cx="702" cy="52" r="1.8" fill="#1f2d22" />' +
+            '<rect x="685" y="29" width="34" height="34" rx="9" fill="#e6f2ea" stroke="#3d7a52" stroke-width="1.5" />' +
+            '<g transform="translate(690,34)" fill="none" stroke="#1f2d22" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' +
+              '<path d="m9.5 3-.5 2-1.7 1-2-.6-2.5 4.2 1.5 1.4v2l-1.5 1.4 2.5 4.2 2-.6 1.7 1 .5 2h5l.5-2 1.7-1 2 .6 2.5-4.2-1.5-1.4v-2l1.5-1.4-2.5-4.2-2 .6-1.7-1-.5-2Z" />' +
+              '<circle cx="12" cy="12" r="3" />' +
+            '</g>' +
 
-            /* Real Vertical Circular Floating Buttons Expanded Under ⋮ (cx=702, cy=104 / 154 / 204) */
-            /* 1. ? Guide Button */
-            '<circle cx="702" cy="104" r="20" fill="#3d7a52" stroke="#ffffff" stroke-width="2.5" filter="drop-shadow(0 6px 12px rgba(61,122,82,0.35))" />' +
-            '<text x="702" y="110" text-anchor="middle" font-size="16" font-weight="800" fill="var(--badge-text)">?</text>' +
-            /* Callout Pill Left of ? Button */
-            '<rect x="534" y="88" width="140" height="32" rx="9" fill="#ffffff" stroke="#3d7a52" stroke-width="1.5" />' +
-            '<text x="604" y="108" text-anchor="middle" font-size="11.5" font-weight="700" fill="#235334">' + (isEn ? "Reopen Guide (?)" : "使用指南（随时回看）") + '</text>' +
-            '<line x1="674" y1="104" x2="682" y2="104" stroke="#3d7a52" stroke-width="1.8" />' +
-            /* Step 6 Badge next to ? Callout */
-            '<circle cx="508" cy="104" r="14" fill="#e85d3f" />' +
-            '<text x="508" y="109" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">6</text>' +
+            /* Desktop action group appears to the left of the settings trigger on hover. */
+            '<g class="anim-s6-actions">' +
+              '<rect class="anim-s6-help" x="521" y="29" width="34" height="34" rx="9" fill="#ffffff" stroke="#9ab59e" />' +
+              '<text x="538" y="51" text-anchor="middle" font-size="15" font-weight="800" fill="#1f2d22">?</text>' +
+              '<rect x="567" y="29" width="34" height="34" rx="9" fill="#ffffff" stroke="#9ab59e" />' +
+              '<text x="584" y="51" text-anchor="middle" font-size="12" font-weight="800" fill="#1f2d22">A</text>' +
+              '<rect x="613" y="29" width="34" height="34" rx="9" fill="#ffffff" stroke="#9ab59e" />' +
+              '<text x="630" y="51" text-anchor="middle" font-size="13" font-weight="700" fill="#1f2d22">⚙</text>' +
+              '<text x="584" y="86" text-anchor="middle" font-size="10.5" font-weight="600" fill="#4a5d4d">' + (isEn ? "Guide · Theme · Admin / Login" : "使用指南 · 主题 · 管理 / 登录") + '</text>' +
+            '</g>' +
 
-            /* 2. A Theme Toggle */
-            '<circle cx="702" cy="154" r="19" fill="#ffffff" stroke="#9ab59e" stroke-width="1.5" filter="drop-shadow(0 4px 10px rgba(0,0,0,0.08))" />' +
-            '<text x="702" y="160" text-anchor="middle" font-size="14" font-weight="800" fill="#1f2d22">A</text>' +
-            '<rect x="546" y="139" width="128" height="30" rx="8" fill="rgba(255,255,255,0.88)" />' +
-            '<text x="610" y="158" text-anchor="middle" font-size="11" font-weight="600" fill="#4a5d4d">' + (isEn ? "Theme Toggle (A)" : "切换主题 (A)") + '</text>' +
-
-            /* 3. ⚙ Admin Entry */
-            '<circle cx="702" cy="204" r="19" fill="#ffffff" stroke="#9ab59e" stroke-width="1.5" filter="drop-shadow(0 4px 10px rgba(0,0,0,0.08))" />' +
-            '<text x="702" y="210" text-anchor="middle" font-size="15" font-weight="700" fill="#1f2d22">⚙</text>' +
-            '<rect x="546" y="189" width="128" height="30" rx="8" fill="rgba(255,255,255,0.88)" />' +
-            '<text x="610" y="208" text-anchor="middle" font-size="11" font-weight="600" fill="#4a5d4d">' + (isEn ? "Admin Entry (⚙)" : "管理员入口 (⚙)") + '</text>' +
+            '<circle cx="474" cy="46" r="14" fill="#e85d3f" />' +
+            '<text x="474" y="51" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">6</text>' +
 
             /* 4. Bottom-Right Back-to-Top Rounded Square Button (^) */
             '<rect x="684" y="264" width="36" height="36" rx="10" fill="rgba(255,255,255,0.9)" stroke="#9ab59e" stroke-width="1.2" />' +
@@ -652,8 +698,8 @@
             '<circle cx="64" cy="139" r="22" fill="#3d7a52" />' +
             '<path d="M55,139 L62,146 L74,132" fill="none" stroke="var(--badge-text)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />' +
             '<text x="100" y="122" font-size="15.5" font-weight="700" fill="#1f2d22">' + (isEn ? "Ready to use CF-Navs!" : "准备就绪，立即开启高效导航！") + '</text>' +
-            '<text x="100" y="145" font-size="12" fill="#4a5d4d">' + (isEn ? "Closing this guide records localStorage['cf-navs:guide-seen']=1." : "关闭后将自动写入已读标记，后续访问不再自动弹窗打扰。") + '</text>' +
-            '<text x="100" y="167" font-size="12" font-weight="700" fill="#3d7a52">' + (isEn ? "Click the top-right menu and choose ? to reopen this guide." : "点击右上角更多菜单中的？按钮，可随时重温本指南。") + '</text>' +
+            '<text x="100" y="145" font-size="12" fill="#4a5d4d">' + (isEn ? "Close the guide to mark it as seen." : "关闭后会记为已读，下次访问不再自动弹出。") + '</text>' +
+            '<text x="100" y="167" font-size="12" font-weight="700" fill="#235334">' + (isEn ? "Hover over Settings → Left-click ?" : "悬停设置按钮 → 左键点击“？”") + '</text>' +
 
             /* Two Bottom Feature Cards: Visit Analytics & Multi-Format Data Import */
             '<rect x="24" y="204" width="220" height="102" rx="14" fill="rgba(255,255,255,0.86)" />' +
@@ -668,7 +714,23 @@
             '<text x="274" y="271" font-size="11" fill="#4a5d4d">' + (isEn ? "• One-click Sun-Panel data import" : "• 支持 Sun-Panel 数据一键转换") + '</text>' +
             '<text x="274" y="290" font-size="11" fill="#4a5d4d">' + (isEn ? "• Browser HTML bookmark import" : "• 支持浏览器书签 HTML 导入") + '</text>' +
 
-            renderCursorGroup("anim-cursor-s6", "anim-ripple1-s6", "anim-ripple2-s6", 702, 46, 702, 104) +
+            '<g class="anim-s6-opened">' +
+              '<rect width="760" height="330" rx="14" fill="#0f172a" opacity=".3" />' +
+              '<rect x="200" y="76" width="360" height="177" rx="14" fill="#ffffff" stroke="#b9d1be" />' +
+              '<text x="222" y="104" font-size="14" font-weight="700" fill="#1f2d22">' + (isEn ? "CF-Navs User Guide" : "CF-Navs 使用指南") + '</text>' +
+              '<rect x="510" y="87" width="29" height="26" rx="6" fill="#edf3ec" stroke="#3d7a52" />' +
+              '<text x="525" y="105" text-anchor="middle" font-size="13" font-weight="700" fill="#1f2d22">×</text>' +
+              '<line x1="200" y1="122" x2="560" y2="122" stroke="#dce6dd" />' +
+              '<text x="222" y="146" font-size="12" font-weight="700" fill="#1f2d22">' + (isEn ? "1 · Search &amp; Filter Instantly" : "1 · 搜索，一触即达") + '</text>' +
+              '<rect x="222" y="160" width="316" height="44" rx="8" fill="#edf3ec" />' +
+              '<rect x="270" y="171" width="220" height="22" rx="7" fill="#ffffff" stroke="#b9d1be" />' +
+              '<circle cx="236" cy="228" r="4" fill="#3d7a52" />' +
+              '<circle cx="250" cy="228" r="4" fill="#b9d1be" />' +
+              '<circle cx="264" cy="228" r="4" fill="#b9d1be" />' +
+              '<rect x="465" y="215" width="73" height="26" rx="7" fill="#3d7a52" />' +
+              '<text x="501.5" y="232" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--badge-text)">' + (isEn ? "Next" : "下一步") + '</text>' +
+            '</g>' +
+            renderPointer(6, [[2, 538, 46]]) +
           '</svg>'
         );
       }
@@ -679,6 +741,7 @@
         var copy = stepObj[currentLang];
         var isEn = currentLang === "en";
 
+        document.getElementById("guideBackdrop").lang = isEn ? "en" : "zh-CN";
         document.getElementById("guideModalTitle").textContent = isEn ? "CF-Navs User Guide" : "CF-Navs 使用指南";
         document.getElementById("guideStepCounter").textContent =
           (isEn ? "Step " : "第 ") + (currentStep + 1) + " / " + stepsData.length + (isEn ? "" : " 步");
@@ -686,14 +749,21 @@
         document.getElementById("stepHeading").textContent = copy.title;
         document.getElementById("stepDescription").textContent = copy.desc;
         document.getElementById("stepQuickTip").textContent = copy.tip;
+        document.getElementById("replayAnimBtn").title = isEn ? "Replay the current step" : "重新播放当前步骤动效";
         document.getElementById("replayBtnLabel").textContent = isEn ? "Replay" : "重播动效";
+        document.getElementById("guideMotionOff").textContent = isEn ? "Static preview" : "静态示意";
+        document.getElementById("guideCloseBtn").setAttribute("aria-label", isEn ? "Close guide" : "关闭指南");
+        document.getElementById("guideCloseBtn").title = isEn ? "Close (Esc)" : "关闭 (Esc)";
+        document.getElementById("guideLangSwitch").setAttribute("aria-label", isEn ? "Language" : "语言切换");
+        document.getElementById("langZhBtn").setAttribute("aria-pressed", String(!isEn));
+        document.getElementById("langEnBtn").setAttribute("aria-pressed", String(isEn));
+        document.getElementById("guideDotsContainer").setAttribute("aria-label", isEn ? "Guide steps" : "指南步骤指示器");
         document.getElementById("keyboardHintText").innerHTML = isEn
           ? 'Keys <kbd class="guide-kbd-key">◀</kbd> <kbd class="guide-kbd-key">▶</kbd> to switch · <kbd class="guide-kbd-key">Esc</kbd> to close'
           : '键盘 <kbd class="guide-kbd-key">◀</kbd> <kbd class="guide-kbd-key">▶</kbd> 切换步骤 · <kbd class="guide-kbd-key">Esc</kbd> 关闭';
 
         // Stage SVG
         var stageWrap = document.getElementById("guideStageWrap");
-        stageWrap.setAttribute("data-anim-seed", String(animSeed));
         stageWrap.setAttribute("data-card-style", currentCardStyle);
         stageWrap.innerHTML = applyGuideSvgTheme(getStepSvg(currentStep, currentLang));
 
@@ -809,12 +879,7 @@
 
         // Replay Animation Button
         document.getElementById("replayAnimBtn").addEventListener("click", function () {
-          animSeed++;
-          var stageWrap = document.getElementById("guideStageWrap");
-          stageWrap.innerHTML = "";
-          requestAnimationFrame(function () {
-            stageWrap.innerHTML = applyGuideSvgTheme(getStepSvg(currentStep, currentLang));
-          });
+          renderGuideStep();
         });
 
         // Language Switcher [ 中文 | EN ]
@@ -838,6 +903,7 @@
           var isGuideOpen = backdrop && !backdrop.classList.contains("is-hidden");
 
           if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+            if (isEmbedded || !backdrop || isGuideOpen) return;
             e.preventDefault();
             currentStep = 3;
             openGuide(false);

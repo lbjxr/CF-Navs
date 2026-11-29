@@ -455,6 +455,7 @@ describe('App boot splash and view switching', () => {
     expect(admin.bookmarksLoading).toBe(false)
     expect(admin.settingsLoading).toBe(false)
     expect(admin.canSeeHome).toBe(true)
+    expect(admin.sessionIdentity).toBe(h.settings.deps.getSession())
     expect(admin.isAuthenticated).toBe(false)
     for (const [prop, fn] of [
       ['onOpenLogin', h.auth.ctrl.openLogin], ['onLogout', h.auth.ctrl.logout], ['onSelectTab', h.auth.ctrl.selectAdminTab],
@@ -519,6 +520,7 @@ describe('App boot splash and view switching', () => {
     expect(login.open).toBe(false)
     expect(login.loading).toBe(false)
     expect(login.error).toBe('')
+    expect(login.canCancel).toBe(true)
     expect(login.onSubmit).toBe(h.auth.ctrl.login)
     expect(login.onCancel).toBe(h.auth.ctrl.closeLogin)
     expect(login.onForgotPassword).toBe(h.auth.ctrl.forgotPassword)
@@ -666,6 +668,7 @@ describe('App login gate', () => {
     expect(mounted('LoginModal')!.props.open).toBe(true)
     // 闸门写入的 currentView 也能被控制器读到
     expect(h.auth.deps.getCanSeeHome()).toBe(false)
+    expect(mounted('LoginModal')!.props.canCancel).toBe(false)
   })
 
   it('does not open while booting or when the view is not home, and re-opens when access is lost on home', async () => {
@@ -692,6 +695,7 @@ describe('App login gate', () => {
     await settle()
     expect(mounted('LoginModal')!.props.open).toBe(true)
     // 关掉登录框不会再次触发（视图已是 login）
+    expect(mounted('LoginModal')!.props.canCancel).toBe(false)
     h.boot.deps.setLoginModalOpen(false)
     flushSync()
     expect(mounted('LoginModal')!.props.open).toBe(false)
@@ -1137,6 +1141,7 @@ describe('App confirm dialog, root error and data service callbacks', () => {
     expect(h.settings.deps.getAdminData().categories).toEqual([categoryA])
     expect(h.bookmark.deps.readAdminData().categories).toEqual([categoryA])
     expect(h.bookmark.deps.getSession()).toEqual(SESSION)
+    expect(h.settings.deps.getSession()).toEqual(SESSION)
     expect(h.boot.deps.getPathname()).toBe('/admin/')
     // 各控制器共享同一组依赖实例
     expect(h.category.deps.editIntent).toBe(h.bookmark.deps.editIntent)
@@ -1157,6 +1162,21 @@ describe('App confirm dialog, root error and data service callbacks', () => {
 })
 
 describe('App mount / destroy lifecycle', () => {
+  it('invalidates settings saves when the login session is replaced or cleared', async () => {
+    await mountApp({ reveal: true, config: { site_title: 'Cfg', public_mode: true }, publicData: makePublicData() })
+    h.settings.ctrl.reset.mockClear()
+    authStore.setSession(SESSION)
+    flushSync()
+    expect(h.settings.ctrl.reset).toHaveBeenCalledTimes(1)
+    authStore.setSession({ ...SESSION, token: 'test-replacement-session' })
+    flushSync()
+    expect(h.settings.ctrl.reset).toHaveBeenCalledTimes(2)
+    authStore.setSession(null)
+    flushSync()
+    expect(h.settings.ctrl.reset).toHaveBeenCalledTimes(3)
+    expect(h.settings.deps.getSession()).toBeNull()
+  })
+
   it('starts the media subscription, boot and focus refresh on mount and cleans up on destroy', async () => {
     const result = await mountApp({ publicData: makePublicData() })
     expect(h.boot.ctrl.start).toHaveBeenCalledTimes(1)

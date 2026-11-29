@@ -600,6 +600,7 @@
   {#if modalOpen}
     <BookmarkLinkModal title={bookmark.title} url={bookmark.url} onClose={closeModal} />
   {/if}
+
 </div>
 
 <style>
