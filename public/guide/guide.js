@@ -903,6 +903,7 @@
           var isGuideOpen = backdrop && !backdrop.classList.contains("is-hidden");
 
           if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+            if (isEmbedded || !backdrop || isGuideOpen) return;
             e.preventDefault();
             currentStep = 3;
             openGuide(false);
