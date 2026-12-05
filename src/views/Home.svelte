@@ -250,11 +250,23 @@
     ))
   }
 
-  function startHomeSort(): void {
+  async function startHomeSort(categoryId: number): Promise<void> {
     if (homeSortMode) return
     homeSortError = ''
     homeSortDraft = [...sortedBookmarks]
     homeSortMode = true
+    const targetId = normalizeSectionId(categoryId)
+    activeId = targetId
+
+    // 排序会展开前面的分类，等展开后的目标节点就位再读取位置。
+    await tick()
+    if (!homeSortMode) return
+    const target = document.getElementById(targetId)
+    if (!target) return
+
+    scrollSpySuppressedUntil = performance.now() + 900
+    const offset = isTopNavigation ? Math.max(navigationScrollOffset, topNavBottom + 12) : navigationScrollOffset
+    scrollHomeTo(target, 'instant', offset)
   }
 
   function cancelHomeSort(): void {
@@ -395,20 +407,22 @@
     if (nextId !== activeId) activeId = nextId
   }
 
-  async function scrollContentIntoView(): Promise<void> {
-    await tick()
-    if (!contentAnchor || typeof window === 'undefined') return
-
-    const targetRect = contentAnchor.getBoundingClientRect()
+  function scrollHomeTo(target: HTMLElement, behavior: ScrollBehavior = 'smooth', desiredTopDistance = navigationScrollOffset): void {
+    const targetRect = target.getBoundingClientRect()
     const finalScroll = getHomeScrollTarget({
       currentScroll: window.scrollY,
       targetTop: targetRect.top,
       windowHeight: window.innerHeight,
       documentHeight: document.documentElement.scrollHeight,
-      desiredTopDistance: navigationScrollOffset,
+      desiredTopDistance,
     })
+    window.scrollTo({ top: finalScroll, behavior })
+  }
 
-    window.scrollTo({ top: finalScroll, behavior: 'smooth' })
+  async function scrollContentIntoView(): Promise<void> {
+    await tick()
+    if (!contentAnchor || typeof window === 'undefined') return
+    scrollHomeTo(contentAnchor)
   }
 
   async function handleNavigate(id: string | number): Promise<void> {
@@ -428,15 +442,7 @@
       return
     }
 
-    const targetRect = targetNode.getBoundingClientRect()
-    const finalScroll = getHomeScrollTarget({
-      currentScroll: window.scrollY,
-      targetTop: targetRect.top,
-      windowHeight: window.innerHeight,
-      documentHeight: document.documentElement.scrollHeight,
-      desiredTopDistance: navigationScrollOffset,
-    })
-    window.scrollTo({ top: finalScroll, behavior: 'smooth' })
+    scrollHomeTo(targetNode)
   }
   async function focusCategory(categoryId: number): Promise<void> {
     // focus 请求由响应式语句触发；等当前更新结束后再改选择，让分类分组重新派生。
@@ -707,7 +713,7 @@
                 reserveActions={isAuthenticated}
                 onCreateSubcategory={isAuthenticated && onOpenCreateCategory ? () => onOpenCreateCategory?.(category.id) : undefined}
                 onAddBookmark={isAuthenticated && !homeSortMode && onOpenCreateBookmark ? () => onOpenCreateBookmark?.(selectedCategory.id) : undefined}
-                onRequestSort={isAuthenticated && !homeSortMode ? startHomeSort : undefined}
+                onRequestSort={isAuthenticated && !homeSortMode ? () => startHomeSort(selectedCategory.id) : undefined}
                 onSelect={(id) => handleScopeSelect(category.id, id)}
                 {publicCategoryIds}
                 iconAccessKey={visibleIconAccessKey}
@@ -783,7 +789,7 @@
                     onCreateSubcategory={isAuthenticated && onOpenCreateCategory ? () => onOpenCreateCategory?.(category.id) : undefined}
                     onAddBookmark={onOpenCreateBookmark}
                     onEditBookmark={onEditBookmark}
-                    onRequestSort={startHomeSort}
+                    onRequestSort={() => startHomeSort(selectedCategory.id)}
                     onCancelSortSession={cancelHomeSort}
                     onSaveSortSession={saveHomeSort}
                     onSortDraft={handleHomeSortDraft}

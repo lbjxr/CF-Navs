@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor } from '@testing-library/svelte'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
 import Home from '../../src/views/Home.svelte'
 import type { PublicBookmark, PublicCategory } from '../../shared/types'
 
@@ -46,4 +46,45 @@ it('selects a newly created empty child instead of leaving the parent bookmarks 
     expect(screen.getByRole('tab', { name: 'Created child 0' }).getAttribute('aria-selected')).toBe('true')
   })
   expect(screen.queryByText('Root bookmark')).toBeNull()
+})
+
+it.each([
+  { entry: 'desktop', categoryId: 2 },
+  { entry: 'desktop', categoryId: 4 },
+  { entry: 'mobile', categoryId: 4 },
+])('scrolls to category $categoryId after expanding the sort lists via $entry', async ({ entry, categoryId }) => {
+  const categories: PublicCategory[] = [
+    { id: 1, parent_id: null, title: 'Earlier root', icon: null, sort: 0 },
+    { id: 2, parent_id: null, title: 'Target root', icon: null, sort: 1 },
+    { id: 3, parent_id: 2, title: 'Earlier child', icon: null, sort: 0 },
+    { id: 4, parent_id: 2, title: 'Target child', icon: null, sort: 1 },
+  ]
+  const { container } = render(Home, { props: { categories, isAuthenticated: true } })
+  const scope = container.querySelector<HTMLElement>('[data-home-category-scope="2"]')!
+  if (categoryId === 4) await fireEvent.click(within(scope).getByRole('button', { name: 'Target child 0' }))
+
+  const target = () => document.getElementById(`category-${categoryId}`)!
+  const measure = HTMLElement.prototype.getBoundingClientRect
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return this.id === `category-${categoryId}` && this.querySelector('h3')
+      ? new DOMRect(0, 640, 500, 200)
+      : measure.call(this)
+  })
+  vi.spyOn(document.documentElement, 'scrollHeight', 'get').mockReturnValue(3000)
+  expect(target().querySelector('h3')).toBeNull()
+
+  if (entry === 'mobile') {
+    await fireEvent.click(within(scope).getByRole('button', { name: 'Target root 更多操作' }))
+    await fireEvent.click(within(scope).getByRole('menuitem', { name: '排序' }))
+  } else {
+    await fireEvent.click(within(target()).getByRole('button', { name: '排序' }))
+  }
+
+  expect(screen.getByRole('toolbar', { name: '跨分类排序操作' })).toBeTruthy()
+  expect(target().querySelector('h3')?.textContent).toBe(categoryId === 2 ? 'Target root' : 'Target child')
+  expect(window.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 560, behavior: 'instant' })
+
+  await fireEvent.click(screen.getByRole('button', { name: '取消' }))
+  expect(screen.queryByRole('toolbar', { name: '跨分类排序操作' })).toBeNull()
+  expect(target().querySelector('h3')).toBeNull()
 })
