@@ -118,6 +118,7 @@
   let scrollFrame: number | null = null
   let scrollSpySuppressedUntil = 0
   let homeSortMode = $state(false)
+  let homeSortCategoryId: number | null = null
   let homeSortSaving = $state(false)
   // 每次整体替换；不做深层代理。
   let homeSortDraft: PublicBookmark[] = $state.raw([])
@@ -254,6 +255,7 @@
     if (homeSortMode) return
     homeSortError = ''
     homeSortDraft = [...sortedBookmarks]
+    homeSortCategoryId = categoryId
     homeSortMode = true
     const targetId = normalizeSectionId(categoryId)
     activeId = targetId
@@ -262,15 +264,12 @@
     await tick()
     if (!homeSortMode) return
     const target = document.getElementById(targetId)
-    if (!target) return
-
-    scrollSpySuppressedUntil = performance.now() + 900
-    const offset = isTopNavigation ? Math.max(navigationScrollOffset, topNavBottom + 12) : navigationScrollOffset
-    scrollHomeTo(target, 'instant', offset)
+    if (target) scrollToHomeSortTarget(target)
   }
 
   function cancelHomeSort(): void {
     homeSortMode = false
+    homeSortCategoryId = null
     homeSortDraft = []
     homeSortError = ''
   }
@@ -314,21 +313,33 @@
       return
     }
 
+    const categoryId = homeSortCategoryId
     homeSortSaving = true
     homeSortError = ''
     try {
       const categoryOrders = buildHomeSortCategoryOrders(sortedCategories, homeSortDraft)
       await onReorganizeBookmarks(categoryOrders)
-      cancelHomeSort()
     } catch (error) {
       // 整理接口是全量提交，失败说明草稿与服务端集合已不一致：
       // 丢弃草稿退出排序会话，但保留工具条用于展示错误，否则错误没有落点。
-      homeSortMode = false
-      homeSortDraft = []
+      cancelHomeSort()
       homeSortError = getErrorMessage(error)
+      return
     } finally {
       homeSortSaving = false
     }
+
+    cancelHomeSort()
+    if (categoryId === null) return
+    const { root, child } = resolveHomeCategorySelection(categoryForest, categoryId)
+    if (!root || (child?.id ?? root.id) !== categoryId) return
+
+    setSelectedCategory(root.id, categoryId)
+    activeId = normalizeSectionId(categoryId)
+    // 普通视图的子分类内容在父分类分组内，等收起后再定位整个分组。
+    await tick()
+    const target = rootSectionNodes.get(root.id)
+    if (target) scrollToHomeSortTarget(target)
   }
 
   function scheduleSearchFilterUpdate(value: string): void {
@@ -417,6 +428,12 @@
       desiredTopDistance,
     })
     window.scrollTo({ top: finalScroll, behavior })
+  }
+
+  function scrollToHomeSortTarget(target: HTMLElement): void {
+    scrollSpySuppressedUntil = performance.now() + 900
+    const offset = isTopNavigation ? Math.max(navigationScrollOffset, topNavBottom + 12) : navigationScrollOffset
+    scrollHomeTo(target, 'instant', offset)
   }
 
   async function scrollContentIntoView(): Promise<void> {

@@ -5,6 +5,12 @@ import Home from '../../src/views/Home.svelte'
 import type { PublicBookmark, PublicCategory } from '../../shared/types'
 
 const originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+const sortCategories: PublicCategory[] = [
+  { id: 1, parent_id: null, title: 'Earlier root', icon: null, sort: 0 },
+  { id: 2, parent_id: null, title: 'Target root', icon: null, sort: 1 },
+  { id: 3, parent_id: 2, title: 'Earlier child', icon: null, sort: 0 },
+  { id: 4, parent_id: 2, title: 'Target child', icon: null, sort: 1 },
+]
 
 beforeEach(() => {
   localStorage.setItem('cf-navs:guide-seen', '1')
@@ -53,13 +59,7 @@ it.each([
   { entry: 'desktop', categoryId: 4 },
   { entry: 'mobile', categoryId: 4 },
 ])('scrolls to category $categoryId after expanding the sort lists via $entry', async ({ entry, categoryId }) => {
-  const categories: PublicCategory[] = [
-    { id: 1, parent_id: null, title: 'Earlier root', icon: null, sort: 0 },
-    { id: 2, parent_id: null, title: 'Target root', icon: null, sort: 1 },
-    { id: 3, parent_id: 2, title: 'Earlier child', icon: null, sort: 0 },
-    { id: 4, parent_id: 2, title: 'Target child', icon: null, sort: 1 },
-  ]
-  const { container } = render(Home, { props: { categories, isAuthenticated: true } })
+  const { container } = render(Home, { props: { categories: sortCategories, isAuthenticated: true } })
   const scope = container.querySelector<HTMLElement>('[data-home-category-scope="2"]')!
   if (categoryId === 4) await fireEvent.click(within(scope).getByRole('button', { name: 'Target child 0' }))
 
@@ -87,4 +87,41 @@ it.each([
   await fireEvent.click(screen.getByRole('button', { name: '取消' }))
   expect(screen.queryByRole('toolbar', { name: '跨分类排序操作' })).toBeNull()
   expect(target().querySelector('h3')).toBeNull()
+})
+
+it.each([2, 4])('returns to category %i after saving and collapsing the sort lists', async (categoryId) => {
+  let finishSave!: () => void
+  const onReorganizeBookmarks = vi.fn(() => new Promise<void>((resolve) => { finishSave = resolve }))
+  const { container } = render(Home, {
+    props: { categories: sortCategories, isAuthenticated: true, onReorganizeBookmarks },
+  })
+  const root = container.querySelector<HTMLElement>('[data-home-root-id="2"]')!
+  if (categoryId === 4) await fireEvent.click(within(root).getByRole('button', { name: 'Target child 0' }))
+  await fireEvent.click(within(root).getByRole('button', { name: '排序' }))
+
+  const scrollTo = vi.mocked(window.scrollTo)
+  scrollTo.mockClear()
+  vi.spyOn(document.documentElement, 'scrollHeight', 'get').mockReturnValue(3000)
+  vi.spyOn(root, 'getBoundingClientRect').mockImplementation(() =>
+    new DOMRect(0, root.querySelector('.is-sorting') ? 100 : 520, 500, 200),
+  )
+
+  await fireEvent.click(root.querySelector<HTMLButtonElement>('#home-category-tab-3')!)
+  await fireEvent.click(screen.getByRole('button', { name: '保存排序' }))
+  expect(onReorganizeBookmarks).toHaveBeenCalledTimes(1)
+  expect(screen.getByRole('button', { name: '保存中…' })).toHaveProperty('disabled', true)
+  expect(scrollTo).not.toHaveBeenCalled()
+
+  finishSave()
+
+  await waitFor(() => {
+    expect(screen.queryByRole('toolbar', { name: '跨分类排序操作' })).toBeNull()
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 440, behavior: 'instant' })
+  })
+  expect(root.querySelector('.category-section')?.id).toBe(`category-${categoryId}`)
+  if (categoryId === 4) {
+    expect(within(root).getByRole('tab', { name: 'Target child 0' }).getAttribute('aria-selected')).toBe('true')
+  } else {
+    expect(root.querySelector('.scope-root-trigger')?.getAttribute('aria-pressed')).toBe('true')
+  }
 })
