@@ -118,6 +118,7 @@
   let scrollFrame: number | null = null
   let scrollSpySuppressedUntil = 0
   let homeSortMode = $state(false)
+  let homeSortCategoryId: number | null = null
   let homeSortSaving = $state(false)
   // 每次整体替换；不做深层代理。
   let homeSortDraft: PublicBookmark[] = $state.raw([])
@@ -250,15 +251,25 @@
     ))
   }
 
-  function startHomeSort(): void {
+  async function startHomeSort(categoryId: number): Promise<void> {
     if (homeSortMode) return
     homeSortError = ''
     homeSortDraft = [...sortedBookmarks]
+    homeSortCategoryId = categoryId
     homeSortMode = true
+    const targetId = normalizeSectionId(categoryId)
+    activeId = targetId
+
+    // 排序会展开前面的分类，等展开后的目标节点就位再读取位置。
+    await tick()
+    if (!homeSortMode) return
+    const target = document.getElementById(targetId)
+    if (target) scrollToHomeSortTarget(target)
   }
 
   function cancelHomeSort(): void {
     homeSortMode = false
+    homeSortCategoryId = null
     homeSortDraft = []
     homeSortError = ''
   }
@@ -302,21 +313,33 @@
       return
     }
 
+    const categoryId = homeSortCategoryId
     homeSortSaving = true
     homeSortError = ''
     try {
       const categoryOrders = buildHomeSortCategoryOrders(sortedCategories, homeSortDraft)
       await onReorganizeBookmarks(categoryOrders)
-      cancelHomeSort()
     } catch (error) {
       // 整理接口是全量提交，失败说明草稿与服务端集合已不一致：
       // 丢弃草稿退出排序会话，但保留工具条用于展示错误，否则错误没有落点。
-      homeSortMode = false
-      homeSortDraft = []
+      cancelHomeSort()
       homeSortError = getErrorMessage(error)
+      return
     } finally {
       homeSortSaving = false
     }
+
+    cancelHomeSort()
+    if (categoryId === null) return
+    const { root, child } = resolveHomeCategorySelection(categoryForest, categoryId)
+    if (!root || (child?.id ?? root.id) !== categoryId) return
+
+    setSelectedCategory(root.id, categoryId)
+    activeId = normalizeSectionId(categoryId)
+    // 普通视图的子分类内容在父分类分组内，等收起后再定位整个分组。
+    await tick()
+    const target = rootSectionNodes.get(root.id)
+    if (target) scrollToHomeSortTarget(target)
   }
 
   function scheduleSearchFilterUpdate(value: string): void {
@@ -395,20 +418,28 @@
     if (nextId !== activeId) activeId = nextId
   }
 
-  async function scrollContentIntoView(): Promise<void> {
-    await tick()
-    if (!contentAnchor || typeof window === 'undefined') return
-
-    const targetRect = contentAnchor.getBoundingClientRect()
+  function scrollHomeTo(target: HTMLElement, behavior: ScrollBehavior = 'smooth', desiredTopDistance = navigationScrollOffset): void {
+    const targetRect = target.getBoundingClientRect()
     const finalScroll = getHomeScrollTarget({
       currentScroll: window.scrollY,
       targetTop: targetRect.top,
       windowHeight: window.innerHeight,
       documentHeight: document.documentElement.scrollHeight,
-      desiredTopDistance: navigationScrollOffset,
+      desiredTopDistance,
     })
+    window.scrollTo({ top: finalScroll, behavior })
+  }
 
-    window.scrollTo({ top: finalScroll, behavior: 'smooth' })
+  function scrollToHomeSortTarget(target: HTMLElement): void {
+    scrollSpySuppressedUntil = performance.now() + 900
+    const offset = isTopNavigation ? Math.max(navigationScrollOffset, topNavBottom + 12) : navigationScrollOffset
+    scrollHomeTo(target, 'instant', offset)
+  }
+
+  async function scrollContentIntoView(): Promise<void> {
+    await tick()
+    if (!contentAnchor || typeof window === 'undefined') return
+    scrollHomeTo(contentAnchor)
   }
 
   async function handleNavigate(id: string | number): Promise<void> {
@@ -428,15 +459,7 @@
       return
     }
 
-    const targetRect = targetNode.getBoundingClientRect()
-    const finalScroll = getHomeScrollTarget({
-      currentScroll: window.scrollY,
-      targetTop: targetRect.top,
-      windowHeight: window.innerHeight,
-      documentHeight: document.documentElement.scrollHeight,
-      desiredTopDistance: navigationScrollOffset,
-    })
-    window.scrollTo({ top: finalScroll, behavior: 'smooth' })
+    scrollHomeTo(targetNode)
   }
   async function focusCategory(categoryId: number): Promise<void> {
     // focus 请求由响应式语句触发；等当前更新结束后再改选择，让分类分组重新派生。
@@ -707,7 +730,7 @@
                 reserveActions={isAuthenticated}
                 onCreateSubcategory={isAuthenticated && onOpenCreateCategory ? () => onOpenCreateCategory?.(category.id) : undefined}
                 onAddBookmark={isAuthenticated && !homeSortMode && onOpenCreateBookmark ? () => onOpenCreateBookmark?.(selectedCategory.id) : undefined}
-                onRequestSort={isAuthenticated && !homeSortMode ? startHomeSort : undefined}
+                onRequestSort={isAuthenticated && !homeSortMode ? () => startHomeSort(selectedCategory.id) : undefined}
                 onSelect={(id) => handleScopeSelect(category.id, id)}
                 {publicCategoryIds}
                 iconAccessKey={visibleIconAccessKey}
@@ -783,7 +806,7 @@
                     onCreateSubcategory={isAuthenticated && onOpenCreateCategory ? () => onOpenCreateCategory?.(category.id) : undefined}
                     onAddBookmark={onOpenCreateBookmark}
                     onEditBookmark={onEditBookmark}
-                    onRequestSort={startHomeSort}
+                    onRequestSort={() => startHomeSort(selectedCategory.id)}
                     onCancelSortSession={cancelHomeSort}
                     onSaveSortSession={saveHomeSort}
                     onSortDraft={handleHomeSortDraft}
