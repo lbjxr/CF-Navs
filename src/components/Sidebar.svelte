@@ -413,7 +413,11 @@
     const trackRect = topTrack.getBoundingClientRect()
     const itemRect = activeItem.getBoundingClientRect()
     if (itemRect.left < trackRect.left || itemRect.right > trackRect.right) {
-      activeItem.scrollIntoView({ behavior, block: 'nearest', inline: 'center' })
+      // Move only this horizontal track, so revealing a tab cannot scroll the page.
+      topTrack.scrollTo({
+        left: topTrack.scrollLeft + itemRect.left - trackRect.left - (topTrack.clientWidth - itemRect.width) / 2,
+        behavior: window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches ? behavior : 'instant',
+      })
     }
   }
 
