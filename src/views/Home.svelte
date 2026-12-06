@@ -4,6 +4,7 @@
   import { onDestroy, onMount, tick, untrack } from 'svelte'
   import { observeSortToolbar } from '../lib/homeSortToolbar'
   import { observeSearchBoxVisibility } from '../lib/searchBoxVisibility'
+  import { getHomeScrollSteps } from '../lib/homeScroll'
   import { getBookmarkQuickAddUrl } from '../lib/bookmarkQuickAdd'
   import Sidebar from '../components/Sidebar.svelte'
   import CategorySection from '../components/CategorySection.svelte'
@@ -418,16 +419,33 @@
     if (nextId !== activeId) activeId = nextId
   }
 
+  function interruptHomeScroll(event: Event): void {
+    if (event.type === 'keydown' && !['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes((event as KeyboardEvent).key)) return
+    if (performance.now() >= scrollSpySuppressedUntil) return
+    scrollSpySuppressedUntil = 0
+    // Native programmatic smooth scroll is not consistently interrupted by user input.
+    // Stop at the current position before letting the wheel, touch, or key scroll normally.
+    window.scrollTo({ top: window.scrollY, behavior: 'instant' })
+    scheduleActiveRootUpdate()
+  }
+
   function scrollHomeTo(target: HTMLElement, behavior: ScrollBehavior = 'smooth', desiredTopDistance = navigationScrollOffset): void {
+    const currentScroll = window.scrollY
     const targetRect = target.getBoundingClientRect()
     const finalScroll = getHomeScrollTarget({
-      currentScroll: window.scrollY,
+      currentScroll,
       targetTop: targetRect.top,
       windowHeight: window.innerHeight,
       documentHeight: document.documentElement.scrollHeight,
       desiredTopDistance,
     })
-    window.scrollTo({ top: finalScroll, behavior })
+    const steps = getHomeScrollSteps({
+      currentScroll,
+      targetScroll: finalScroll,
+      windowHeight: window.innerHeight,
+      animate: behavior === 'smooth' && window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches === true,
+    })
+    for (const step of steps) window.scrollTo(step)
   }
 
   function scrollToHomeSortTarget(target: HTMLElement): void {
@@ -507,6 +525,9 @@
     }
 
     window.addEventListener('scroll', scheduleActiveRootUpdate, { passive: true })
+    window.addEventListener('wheel', interruptHomeScroll, { passive: true })
+    window.addEventListener('touchstart', interruptHomeScroll, { passive: true })
+    window.addEventListener('keydown', interruptHomeScroll)
     scheduleActiveRootUpdate()
 
     // 观察首页搜索框离屏状态，驱动浮动搜索按钮（REQ-01 / FR-1.1）。排除设置页的 .preview 实例。
@@ -524,6 +545,9 @@
     cancelSearchFilterUpdate()
     if (typeof window !== 'undefined') {
       window.removeEventListener('scroll', scheduleActiveRootUpdate)
+      window.removeEventListener('wheel', interruptHomeScroll)
+      window.removeEventListener('touchstart', interruptHomeScroll)
+      window.removeEventListener('keydown', interruptHomeScroll)
       if (scrollFrame != null) window.cancelAnimationFrame(scrollFrame)
     }
   })
