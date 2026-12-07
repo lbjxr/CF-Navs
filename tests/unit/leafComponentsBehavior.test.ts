@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte'
 import { tick } from 'svelte'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AdminSidebar from '../../src/components/AdminSidebar.svelte'
 import BookmarkCustomIconField from '../../src/components/BookmarkCustomIconField.svelte'
 import BookmarkIcon from '../../src/components/BookmarkIcon.svelte'
@@ -16,6 +16,7 @@ import AdminPageHeader from '../../src/components/admin/AdminPageHeader.svelte'
 import SettingsPanel from '../../src/components/SettingsPanel.svelte'
 import { emptyBookmarkForm } from '../../src/lib/bookmarkFormIcons'
 import { LOGO_SURF_COLOR_SCHEMES } from '../../src/lib/icons'
+import { installNativeDialogStub } from '../helpers/nativeDialog'
 import { DEFAULT_SETTINGS } from '../../worker/lib/settingsData'
 
 // 代码审查三轮第 20 项（APP_SPLIT_PLAN 第 8c 步）：14 个层级 0 纯展示组件迁移到 runes 之前的行为基线。
@@ -24,7 +25,12 @@ import { DEFAULT_SETTINGS } from '../../worker/lib/settingsData'
 // rerender 只更新传入的 props（省略的保持原值），所以每次都显式给出要变化的值。
 // 每个组件都验证：渲染随 props 变化（rerender）、回调 prop 接线（含 rerender 后换成新回调）、禁用态与条件分支。
 
-afterEach(cleanup)
+let nativeDialog: ReturnType<typeof installNativeDialogStub>
+beforeEach(() => { nativeDialog = installNativeDialogStub() })
+afterEach(() => {
+  cleanup()
+  nativeDialog.restore()
+})
 
 const buttonByText = (text: string) =>
   screen.getAllByRole('button').find((b) => (b.textContent ?? '').trim() === text) as HTMLButtonElement | undefined
@@ -181,7 +187,8 @@ describe('BookmarkLinkModal', () => {
     const dialog = screen.getByRole('dialog', { name: 'Docs' })
     expect(dialog.parentElement).toBe(document.body)
     expect(view.container.contains(dialog)).toBe(false)
-    expect(dialog.getAttribute('aria-modal')).toBe('true')
+    expect((dialog as HTMLDialogElement).open).toBe(true)
+    expect(dialog.hasAttribute('aria-modal')).toBe(false)
     expect(dialog.querySelector('strong')?.textContent).toBe('Docs')
     const link = screen.getByRole('link', { name: '新窗口打开' }) as HTMLAnchorElement
     expect(link.href).toBe('https://docs.test/')

@@ -6,6 +6,7 @@ import SearchSpotlight from '../../src/components/SearchSpotlight.svelte'
 import { api } from '../../src/lib/api'
 import { authStore, publicStore } from '../../src/lib/stores'
 import type { PublicBookmark, PublicCategory } from '../../shared/types'
+import { installNativeDialogStub } from '../helpers/nativeDialog'
 
 const bookmark = (over: Record<string, unknown>): PublicBookmark => ({
   id: 0,
@@ -28,8 +29,10 @@ const categories = [
   { id: 1, parent_id: null, title: '工具', icon: '', sort: 1 },
 ] as unknown as PublicCategory[]
 const session = { token: 'unit-test-session', username: 'fixture', expires_at: Date.now() + 60_000 }
+let nativeDialog: ReturnType<typeof installNativeDialogStub>
 
 beforeEach(() => {
+  nativeDialog = installNativeDialogStub()
   authStore.setSession(null)
   vi.spyOn(api.public, 'registerClick').mockResolvedValue(null as never)
   vi.spyOn(publicStore, 'incrementClick').mockImplementation(() => undefined)
@@ -39,6 +42,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  nativeDialog.restore()
   authStore.setSession(null)
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -172,6 +176,51 @@ describe('SearchSpotlight', () => {
     expect(input.getAttribute('aria-activedescendant')).toBe('spotlight-opt-1')
   })
 
+  it('只有 combobox 可用时 Tab 与 Shift+Tab 不会离开 Spotlight', async () => {
+    render(SearchSpotlight, { props: { open: true, categories } })
+    const input = screen.getByRole('combobox')
+    input.focus()
+
+    const forwards = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    input.dispatchEvent(forwards)
+    expect(forwards.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(input)
+
+    const backwards = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })
+    input.dispatchEvent(backwards)
+    expect(backwards.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(input)
+  })
+
+  it('新增书签按钮与 combobox 之间保留原生顺序并在 Spotlight 首尾循环焦点', async () => {
+    authStore.setSession(session)
+    render(SearchSpotlight, { props: { open: true, categories, onCreateBookmark: vi.fn() } })
+    const input = screen.getByRole('combobox')
+    await fireEvent.input(input, { target: { value: 'new.example' } })
+    const addButton = screen.getByRole('button', { name: '新增书签' })
+
+    input.focus()
+    const forwardWithinDialog = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    input.dispatchEvent(forwardWithinDialog)
+    expect(forwardWithinDialog.defaultPrevented).toBe(false)
+
+    addButton.focus()
+    const backwardWithinDialog = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })
+    addButton.dispatchEvent(backwardWithinDialog)
+    expect(backwardWithinDialog.defaultPrevented).toBe(false)
+
+    input.focus()
+    const wrapBackward = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })
+    input.dispatchEvent(wrapBackward)
+    expect(wrapBackward.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(addButton)
+
+    const wrapForward = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    addButton.dispatchEvent(wrapForward)
+    expect(wrapForward.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(input)
+  })
+
   it('方向键导航把当前高亮项滚入可视区', async () => {
     const spy = vi.spyOn(Element.prototype, 'scrollIntoView')
     const items = [
@@ -210,22 +259,30 @@ describe('SearchSpotlight', () => {
     const openSpy = vi.spyOn(window, 'open').mockReturnValue(null)
     const onClose = vi.fn()
     const onViewBookmark = vi.fn()
+    const returnFocusTo = document.createElement('button')
+    document.body.appendChild(returnFocusTo)
+    returnFocusTo.focus()
     const items = [bookmark({ id: 8, title: '弹层', url: 'https://modal.com', open_method: 3, click_count: 1 })]
-    render(SearchSpotlight, { props: { open: true, bookmarks: items, categories, onClose, onViewBookmark } })
+    render(SearchSpotlight, { props: { open: true, returnFocusTo, bookmarks: items, categories, onClose, onViewBookmark } })
     await tick()
 
     await fireEvent.click(screen.getAllByRole('option')[0])
+    await tick()
 
-    expect(onViewBookmark).toHaveBeenCalledTimes(1)
+    expect(onViewBookmark).toHaveBeenCalledOnce()
+    expect(onViewBookmark).toHaveBeenCalledWith(items[0], returnFocusTo)
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(openSpy).not.toHaveBeenCalled()
     expect(publicStore.incrementClick).toHaveBeenCalledWith(8)
+    returnFocusTo.remove()
   })
 
-  it('Escape 与遮罩点击都调用 onClose', async () => {
+  it('原生 cancel 与遮罩点击都调用 onClose', async () => {
     const onClose = vi.fn()
     render(SearchSpotlight, { props: { open: true, bookmarks: [], categories, onClose } })
-    await fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Escape' })
+    const cancel = new Event('cancel', { cancelable: true })
+    screen.getByRole('dialog', { name: '搜索书签' }).dispatchEvent(cancel)
+    expect(cancel.defaultPrevented).toBe(true)
     expect(onClose).toHaveBeenCalledTimes(1)
 
     await fireEvent.click(screen.getByLabelText('关闭搜索'))
@@ -264,20 +321,23 @@ describe('SearchSpotlight', () => {
     expect(onCreateBookmark).toHaveBeenCalledTimes(1)
   })
 
-  it('新增按钮参与焦点循环，Esc 保持关闭语义', async () => {
+  it('Home 与 End 留给输入编辑，不移动结果高亮', async () => {
     authStore.setSession(session)
-    const onClose = vi.fn()
-    render(SearchSpotlight, { props: { open: true, categories, onCreateBookmark: vi.fn(), onClose } })
+    const items = [
+      bookmark({ id: 1, title: 'GitHub', url: 'https://github.com', click_count: 2 }),
+      bookmark({ id: 2, title: 'GitLab', url: 'https://gitlab.com', click_count: 1 }),
+    ]
+    render(SearchSpotlight, { props: { open: true, categories, bookmarks: items, onCreateBookmark: vi.fn() } })
     const input = screen.getByRole('combobox')
-    await fireEvent.input(input, { target: { value: 'new.example' } })
-    const button = screen.getByRole('button', { name: '新增书签' })
-    input.focus()
-    await fireEvent.keyDown(input, { key: 'Tab', shiftKey: true })
-    expect(document.activeElement).toBe(button)
-    await fireEvent.keyDown(button, { key: 'Tab' })
-    expect(document.activeElement).toBe(input)
-    await fireEvent.keyDown(input, { key: 'Escape' })
-    expect(onClose).toHaveBeenCalledTimes(1)
+    await fireEvent.input(input, { target: { value: 'git' } })
+    await fireEvent.keyDown(input, { key: 'ArrowDown' })
+    const activeOption = input.getAttribute('aria-activedescendant')
+
+    expect(await fireEvent.keyDown(input, { key: 'Home' })).toBe(true)
+    expect(input.getAttribute('aria-activedescendant')).toBe(activeOption)
+    expect(await fireEvent.keyDown(input, { key: 'End', shiftKey: true })).toBe(true)
+    expect(input.getAttribute('aria-activedescendant')).toBe(activeOption)
+    expect(nativeDialog.showModal).toHaveBeenCalledOnce()
   })
 
   it('匿名、无回调、普通词和已有结果均不显示新增按钮，登出立即隐藏', async () => {

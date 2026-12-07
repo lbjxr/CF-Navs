@@ -76,7 +76,7 @@ describe('app wiring', () => {
   it('App.svelte 用会话感知刷新安装焦点刷新并在卸载时清理', () => {
     const source = readFileSync('src/App.svelte', 'utf8')
     // 接线断言：确认安装的是「事件触发时才解析会话」的 thunk，而不是安装时固定的刷新结果。
-    expect(source).toContain('installPublicDataFocusRefresh(() => refreshVisibleData())')
+    expect(source).toContain('installPublicDataFocusRefresh(refreshVisibleDataWhenIdle)')
     expect(source).toContain('stopPublicDataFocusRefresh?.()')
   })
 

@@ -49,6 +49,7 @@
     deletingBookmarkId?: string | number | null
     categoryError?: string
     categoryModalOpen?: boolean
+    categoryModalReturnFocus?: HTMLElement | null
     settingsLoading?: boolean
     settingsSaving?: boolean
     settingsError?: string
@@ -59,8 +60,8 @@
     onOpenLogin?: () => AsyncVoid
     onLogout?: () => AsyncVoid
     onSwitchToHome?: () => AsyncVoid
-    onOpenCreateCategory?: () => AsyncVoid
-    onEditCategory?: (category: AdminCategory) => AsyncVoid
+    onOpenCreateCategory?: (trigger?: HTMLElement) => AsyncVoid
+    onEditCategory?: (category: AdminCategory, trigger?: HTMLElement) => AsyncVoid
     onDeleteCategory?: (category: AdminCategory) => AsyncVoid
     onBatchDeleteCategories?: (ids: number[]) => AsyncVoid
     onCloseCategoryModal?: () => AsyncVoid
@@ -97,6 +98,7 @@
     deletingBookmarkId = null,
     categoryError = '',
     categoryModalOpen = false,
+    categoryModalReturnFocus = null,
     settingsLoading = false,
     settingsSaving = false,
     settingsError = '',
@@ -347,6 +349,7 @@
     error={categoryError}
     mode={categoryModalMode}
     value={activeCategory}
+    returnFocusTo={categoryModalReturnFocus}
     {categories}
     onSubmit={onSubmitCategory}
     onCancel={onCloseCategoryModal}

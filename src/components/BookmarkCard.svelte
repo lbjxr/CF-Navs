@@ -105,6 +105,7 @@
   let stopIconVisibilityObserver: (() => void) | null = null
   let contextMenuOpen = $state(false)
   let modalOpen = $state(false)
+  let modalReturnFocusTo: HTMLElement | null = $state.raw(null)
   // 以下只在副作用 / 处理器里比较或读写，不进模板。
   let iconStateKey = ''
   let windowListenersAttached = false
@@ -427,6 +428,10 @@
 
     if (!shouldOpenBookmarkModal({ sortMode, openMethod: bookmark.open_method })) return
     event.preventDefault()
+    if (event.currentTarget instanceof HTMLElement) {
+      modalReturnFocusTo = event.currentTarget
+      event.currentTarget.focus({ preventScroll: true })
+    }
     modalOpen = true
   }
 
@@ -598,7 +603,7 @@
   {/if}
 
   {#if modalOpen}
-    <BookmarkLinkModal title={bookmark.title} url={bookmark.url} onClose={closeModal} />
+    <BookmarkLinkModal title={bookmark.title} url={bookmark.url} returnFocusTo={modalReturnFocusTo} onClose={closeModal} />
   {/if}
 
 </div>

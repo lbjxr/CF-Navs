@@ -195,14 +195,13 @@ describe('PasswordChangePanel', () => {
 describe('ConfirmDialog', () => {
   it('follows title / message / item / labels / variant across rerenders', async () => {
     const view = render(ConfirmDialog, { open: true, title: '删除分类', message: '不可恢复', itemTitle: '工具' })
-    const dialog = screen.getByRole('alertdialog')
-    expect(dialog.classList.contains('is-danger')).toBe(false)
+    expect(document.querySelector('.confirm-dialog')?.classList.contains('is-danger')).toBe(false)
     expect(screen.getByText('工具').tagName).toBe('STRONG')
     expect(buttonByText('确认')).toBeTruthy()
     expect(buttonByText('取消')).toBeTruthy()
 
     await view.rerender({ open: true, variant: 'danger', title: '删除书签', message: '真的吗', itemTitle: '', confirmLabel: '删除', cancelLabel: '算了' })
-    expect(screen.getByRole('alertdialog').classList.contains('is-danger')).toBe(true)
+    expect(document.querySelector('.confirm-dialog')?.classList.contains('is-danger')).toBe(true)
     expect(screen.getByText('删除书签').id).toBe('confirm-dialog-title')
     expect(screen.getByText('真的吗').id).toBe('confirm-dialog-description')
     expect(document.querySelector('.confirm-target')).toBeNull()
@@ -210,16 +209,18 @@ describe('ConfirmDialog', () => {
     expect(buttonByText('算了')).toBeTruthy()
 
     await view.rerender({ open: true, variant: 'default' })
-    expect(screen.getByRole('alertdialog').classList.contains('is-danger')).toBe(false)
+    expect(document.querySelector('.confirm-dialog')?.classList.contains('is-danger')).toBe(false)
   })
 
-  it('uses the latest callbacks and stops listening to the window after unmount', async () => {
+  it('does not turn a window Enter into confirmation and uses the latest click callback', async () => {
     const first = vi.fn()
     const second = vi.fn()
     const view = render(ConfirmDialog, { open: true, onConfirm: first })
     await view.rerender({ open: true, onConfirm: second })
     await fireEvent.keyDown(window, { key: 'Enter' })
     expect(first).not.toHaveBeenCalled()
+    expect(second).not.toHaveBeenCalled()
+    await fireEvent.click(screen.getByRole('button', { name: '确认' }))
     expect(second).toHaveBeenCalledTimes(1)
     view.unmount()
     await fireEvent.keyDown(window, { key: 'Enter' })

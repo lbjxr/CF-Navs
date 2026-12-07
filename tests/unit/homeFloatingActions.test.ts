@@ -37,6 +37,17 @@ afterEach(() => {
 })
 
 describe('home floating actions', () => {
+  it('keeps the trigger before the revealed controls in keyboard order', async () => {
+    render(HomeFloatingActions, { props: { isAuthenticated: false } })
+    const trigger = screen.getByTestId('home-actions-menu-trigger')
+    const group = document.querySelector('.actions-group')!
+
+    expect(trigger.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await fireEvent.click(trigger)
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    expect(group.querySelector('button')?.getAttribute('aria-label')).toBe('使用指南')
+  })
+
   it('页面在顶部时不显示回到顶部，滚下去之后才出现', async () => {
     render(HomeFloatingActions, { props: { isAuthenticated: false } })
 
@@ -274,6 +285,7 @@ describe('右上角显隐菜单', () => {
 
     await fireEvent.keyDown(window, { key: 'Escape' })
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(trigger)
   })
 
   it('点击弹层外部关闭菜单', async () => {

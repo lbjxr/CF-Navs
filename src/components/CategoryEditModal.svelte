@@ -20,6 +20,7 @@
   } from '../lib/bookmarkIconifyController'
   import { iconifyIcon, iconifyNameFromUrl } from '../lib/icons'
   import { buildParentCategoryOptions } from '../lib/categorySelect'
+  import { mountNativeModal } from '../lib/nativeDialog'
   import CategoryTreeSelect from './CategoryTreeSelect.svelte'
   import IconifySelector from './IconifySelector.svelte'
   import CategoryIcon from './CategoryIcon.svelte'
@@ -36,6 +37,7 @@
     error?: string
     mode?: 'create' | 'edit'
     value?: Partial<CategoryFormValue> | null
+    returnFocusTo?: HTMLElement | null
     onSubmit?: (payload: CategoryFormValue) => void | Promise<void>
     onCancel?: () => void
     imageHostUrl?: string
@@ -48,6 +50,7 @@
     error = '',
     mode = 'create',
     value = null,
+    returnFocusTo = null,
     onSubmit = undefined,
     onCancel = undefined,
     imageHostUrl = '',
@@ -232,14 +235,24 @@
     onCancel?.()
   }
 
+  function handleNativeCancel(event: Event) {
+    event.preventDefault()
+    handleCancel()
+  }
+
   onDestroy(() => {
     clearIconifySearchTimer()
   })
 </script>
 
 {#if open}
-  <div class="modal-backdrop">
-    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="category-modal-title">
+  <dialog
+    use:mountNativeModal={returnFocusTo}
+    class="modal-backdrop"
+    aria-labelledby="category-modal-title"
+    oncancel={handleNativeCancel}
+  >
+    <div class="modal-card">
       <div class="modal-header">
         <div>
           <p class="modal-eyebrow">分类管理</p>
@@ -251,7 +264,8 @@
       <form class="modal-form" onsubmit={handleSubmit}>
         <label>
           <span>分类名称</span>
-          <input bind:value={form.title} type="text" placeholder="例如：常用工具" required />
+          <!-- svelte-ignore a11y_autofocus (the category name is the first field in this modal form) -->
+          <input bind:value={form.title} type="text" placeholder="例如：常用工具" required autofocus />
         </label>
 
         <div class="field-label">
@@ -324,25 +338,39 @@
         </div>
       </form>
     </div>
-  </div>
+  </dialog>
 {/if}
 
 <style>
   .modal-backdrop {
     position: fixed;
     inset: 0;
-    z-index: 30;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    box-sizing: border-box;
+    width: auto;
+    height: auto;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border: 0;
     padding: 20px;
-    background: rgba(15, 23, 42, 0.56);
+    color: inherit;
+    background: transparent;
+    overflow: hidden;
   }
 
-  .modal-backdrop::before {
-    content: '';
-    position: absolute;
-    inset: 0;
+  .modal-backdrop[open] {
+    display: grid;
+    place-items: center;
+  }
+
+  .modal-backdrop::backdrop {
+    background: rgba(15, 23, 42, 0.56);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+
+  .modal-backdrop:modal {
+    overscroll-behavior: contain;
   }
 
   .modal-card {

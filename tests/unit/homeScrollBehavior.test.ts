@@ -50,6 +50,41 @@ it('uses one native smooth scroll when the selected group is nearby', async () =
   expect(window.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 320, behavior: 'smooth' })
 })
 
+it('offsets category jumps below the measured wrapped top navigation', async () => {
+  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })))
+  vi.spyOn(document.documentElement, 'scrollHeight', 'get').mockReturnValue(3000)
+  const originalRect = HTMLElement.prototype.getBoundingClientRect
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.matches('.top-navigation')) return new DOMRect(0, 12, 920, 294)
+    if (this.matches('[data-home-root-id="1"]')) return new DOMRect(0, 600, 600, 300)
+    return originalRect.call(this)
+  })
+  const { container } = render(Home, {
+    props: {
+      categories,
+      settings: { navigation: { position: 'top', always_expanded: false, top_layout: 'wrap' } } as never,
+    },
+  })
+
+  await fireEvent.click(container.querySelector('.top-item')!)
+
+  // The category top lands 12px below the measured 306px navigation bottom.
+  await waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith({ top: 282, behavior: 'instant' }))
+  expect(container.querySelector('.top-item[aria-current="location"]')?.textContent).toContain('First group')
+})
+
+it('reports guide open and close transitions to App', async () => {
+  const onGuideOpenChange = vi.fn()
+  const { container } = render(Home, { props: { categories, onGuideOpenChange } })
+
+  await fireEvent.click(container.querySelector('[data-testid="home-guide-button"]')!)
+  expect(onGuideOpenChange).toHaveBeenLastCalledWith(true)
+
+  await waitFor(() => expect(container.querySelector('[aria-label="关闭指南"]')).not.toBeNull())
+  await fireEvent.click(container.querySelector('[aria-label="关闭指南"]')!)
+  expect(onGuideOpenChange).toHaveBeenLastCalledWith(false)
+})
+
 it.each(['wheel', 'touchstart', 'keydown'])('lets %s interrupt a running navigation scroll', async (type) => {
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })))
   const { container, unmount } = render(Home, { props: { categories } })

@@ -39,8 +39,8 @@
     backupError?: string
     backupMessage?: string
     importSource?: ImportSource
-    onOpenCreateCategory?: () => AsyncVoid
-    onEditCategory?: (category: AdminCategory) => AsyncVoid
+    onOpenCreateCategory?: (trigger?: HTMLElement) => AsyncVoid
+    onEditCategory?: (category: AdminCategory, trigger?: HTMLElement) => AsyncVoid
     onDeleteCategory?: (category: AdminCategory) => AsyncVoid
     onBatchDeleteCategories?: (ids: number[]) => AsyncVoid
     onOpenCreateBookmark?: (categoryId?: string | number) => AsyncVoid

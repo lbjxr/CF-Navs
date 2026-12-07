@@ -12,6 +12,7 @@ import SectionFormHarness from '../helpers/uiLeaf/SectionFormHarness.svelte'
 import { createSettingsFormState, type SettingsFormModel } from '../../src/lib/settingsForm'
 import { DEFAULT_SETTINGS } from '../../worker/lib/settingsData'
 import type { PublicBookmark, PublicCategory } from '../../shared/types'
+import { installNativeDialogStub } from '../helpers/nativeDialog'
 
 // 代码审查三轮第 27 项（APP_SPLIT_PLAN 第 8j 步）：迁移前写成的行为基线。
 // 层级 3–4 的 6 个顶层组件直接挂载（AdvancedSettingsSection 经 SectionFormHarness 以 `bind:form` 观察写回），
@@ -20,7 +21,9 @@ import type { PublicBookmark, PublicCategory } from '../../shared/types'
 // homeBookmarkIconAccess / appComponent / categoryCollapseBehavior 继续覆盖各自部分。
 // 迁移为 runes 时本文件不应改动。
 
+let nativeDialog: ReturnType<typeof installNativeDialogStub>
 beforeEach(() => {
+  nativeDialog = installNativeDialogStub()
   localStorage.setItem('cf-navs:guide-seen', '1')
   vi.stubGlobal('IntersectionObserver', undefined)
   vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })))
@@ -30,6 +33,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  nativeDialog.restore()
   vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()

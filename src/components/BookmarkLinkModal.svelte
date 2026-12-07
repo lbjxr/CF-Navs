@@ -1,21 +1,26 @@
 <svelte:options runes />
 
 <script lang="ts">
+  import { mountNativeModal } from '../lib/nativeDialog'
+
   type AsyncVoid<T = void> = T | Promise<T>
 
   interface Props {
     title?: string
     url?: string
+    returnFocusTo?: HTMLElement | null
     onClose?: () => AsyncVoid
   }
 
-  let { title = '', url = '', onClose }: Props = $props()
+  let { title = '', url = '', returnFocusTo = null, onClose }: Props = $props()
 
-  function mountToBody(node: HTMLElement) {
+  function mountToBody(node: HTMLDialogElement) {
     document.body.appendChild(node)
+    const modal = mountNativeModal(node, returnFocusTo)
 
     return {
       destroy() {
+        modal.destroy()
         node.remove()
       },
     }
@@ -24,9 +29,14 @@
   function handleClose() {
     void onClose?.()
   }
+
+  function handleNativeCancel(event: Event) {
+    event.preventDefault()
+    handleClose()
+  }
 </script>
 
-<div use:mountToBody class="link-modal-backdrop" role="dialog" aria-modal="true" aria-label={title}>
+<dialog use:mountToBody class="link-modal-backdrop" aria-label={title} oncancel={handleNativeCancel}>
   <div class="link-modal">
     <div class="link-modal-header">
       <strong>{title}</strong>
@@ -37,18 +47,39 @@
     </div>
     <iframe src={url} title={title}></iframe>
   </div>
-</div>
+</dialog>
 
 <style>
   .link-modal-backdrop {
     position: fixed;
     inset: 0;
-    z-index: 120;
-    display: grid;
-    place-items: center;
+    box-sizing: border-box;
+    width: auto;
+    height: auto;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    color: inherit;
+    overflow: hidden;
     padding: 18px;
     background: rgba(15, 23, 42, 0.62);
     backdrop-filter: blur(4px);
+  }
+
+  .link-modal-backdrop[open] {
+    display: grid;
+    place-items: center;
+  }
+
+  .link-modal-backdrop::backdrop {
+    background: transparent;
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+
+  .link-modal-backdrop:modal {
+    overscroll-behavior: contain;
   }
 
   .link-modal {

@@ -13,7 +13,8 @@ export type HomeGateState = {
 type HomeViewGuardInput = {
   booting: boolean
   currentView: AppView
-  canSeeHome: boolean
+  publicMode: boolean | null | undefined
+  authenticated: boolean
 }
 
 type LocalSnapshotRevealInput = {
@@ -39,7 +40,7 @@ export function createHomeGateState(input: HomeAccessInput): HomeGateState {
 }
 
 export function shouldOpenLoginGate(input: HomeViewGuardInput): boolean {
-  return !input.booting && input.currentView === 'home' && !input.canSeeHome
+  return !input.booting && input.currentView === 'home' && input.publicMode === false && !input.authenticated
 }
 
 export function shouldRevealHomeFromLocalSnapshot(input: LocalSnapshotRevealInput): boolean {

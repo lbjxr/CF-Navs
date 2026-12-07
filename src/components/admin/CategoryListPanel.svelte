@@ -33,8 +33,8 @@
     bookmarks?: AdminBookmark[]
     categoriesLoading?: boolean
     deletingCategoryId?: string | number | null
-    onOpenCreateCategory?: () => AsyncVoid
-    onEditCategory?: (category: AdminCategory) => AsyncVoid
+    onOpenCreateCategory?: (trigger?: HTMLElement) => AsyncVoid
+    onEditCategory?: (category: AdminCategory, trigger?: HTMLElement) => AsyncVoid
     onDeleteCategory?: (category: AdminCategory) => AsyncVoid
     onBatchDeleteCategories?: (ids: number[]) => AsyncVoid
     onOpenCreateBookmark?: (categoryId?: string | number) => AsyncVoid
@@ -240,7 +240,7 @@
           >
             排序
           </button>
-          <button type="button" class="admin-primary-button" data-testid="admin-create-category-button" onclick={() => onOpenCreateCategory?.()} disabled={!isAuthenticated}>
+          <button type="button" class="admin-primary-button" data-testid="admin-create-category-button" onclick={(event) => onOpenCreateCategory?.(event.currentTarget)} disabled={!isAuthenticated}>
             新增分类
           </button>
           <button type="button" class="admin-danger-button" onclick={() => onBatchDeleteCategories?.([...selectedIds])} disabled={!isAuthenticated || selectedIds.size === 0}>删除已选 ({selectedIds.size})</button>
@@ -261,7 +261,7 @@
           <h3>暂无分类</h3>
           <p>点击右上角「新增分类」创建第一个分类，然后就可以往里添加书签了。</p>
           <div class="admin-empty-action">
-            <button type="button" class="admin-primary-button" onclick={() => onOpenCreateCategory?.()} disabled={!isAuthenticated}>
+            <button type="button" class="admin-primary-button" onclick={(event) => onOpenCreateCategory?.(event.currentTarget)} disabled={!isAuthenticated}>
               新增分类
             </button>
           </div>
@@ -335,7 +335,7 @@
                       子分类排序
                     </button>
                   {/if}
-                  <button type="button" class="admin-sm-button" onclick={() => onEditCategory?.(group.root)} disabled={!isAuthenticated}>编辑</button>
+                  <button type="button" class="admin-sm-button" onclick={(event) => onEditCategory?.(group.root, event.currentTarget)} disabled={!isAuthenticated}>编辑</button>
                   <button type="button" class="admin-sm-button" onclick={() => onOpenCreateBookmark?.(group.root.id)} disabled={!isAuthenticated}>加书签</button>
                   <button type="button" class="admin-sm-button danger" onclick={() => onDeleteCategory?.(group.root)} disabled={!isAuthenticated || deletingCategoryId === group.root.id}>
                     {#if deletingCategoryId === group.root.id}删除中...{:else}删除{/if}
@@ -361,7 +361,7 @@
                         {#if category.is_private}<span class="admin-private-badge">仅登录可见</span>{/if}
                       </div>
                       <div class="admin-inline-actions">
-                        <button type="button" class="admin-sm-button" onclick={() => onEditCategory?.(category)} disabled={!isAuthenticated}>编辑</button>
+                        <button type="button" class="admin-sm-button" onclick={(event) => onEditCategory?.(category, event.currentTarget)} disabled={!isAuthenticated}>编辑</button>
                         <button type="button" class="admin-sm-button" onclick={() => onOpenCreateBookmark?.(category.id)} disabled={!isAuthenticated}>加书签</button>
                         <button type="button" class="admin-sm-button danger" onclick={() => onDeleteCategory?.(category)} disabled={!isAuthenticated || deletingCategoryId === category.id}>
                           {#if deletingCategoryId === category.id}删除中...{:else}删除{/if}

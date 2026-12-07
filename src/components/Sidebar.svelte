@@ -10,6 +10,7 @@
     readLeftNavigationCollapsed,
     writeLeftNavigationCollapsed,
   } from '../lib/navigationLayout'
+  import { isKeyboardEventFromOpenDialog } from '../lib/nativeDialog'
 
   type NavigationItem = {
     id: string | number
@@ -58,6 +59,7 @@
 
   let isMobileView = $state(false)
   let mobileSidebarOpen = $state(false)
+  let mobileSidebarToggle: HTMLButtonElement | null = $state(null)
   let hoverExpanded = $state(false)
   let manuallyCollapsed = $state(false)
   let mounted = $state(false)
@@ -208,13 +210,20 @@
   function handleMobileBtnClick(): void {
     if (isMobileView && !isTop) {
       mobileSidebarOpen = !mobileSidebarOpen
+      if (mobileSidebarOpen) {
+        void tick().then(() => navigationRoot?.querySelector<HTMLButtonElement>('.toc-item:not(:disabled)')?.focus())
+      } else {
+        void tick().then(() => mobileSidebarToggle?.focus())
+      }
     }
   }
 
   function closeMobileSidebar(event?: Event): void {
     event?.preventDefault()
     event?.stopPropagation()
+    if (!mobileSidebarOpen) return
     mobileSidebarOpen = false
+    void tick().then(() => mobileSidebarToggle?.focus())
   }
 
   function handleMouseEnter(): void {
@@ -247,7 +256,7 @@
 
     onNavigate?.(id)
     closeTopMenu()
-    if (isMobileView && !isTop) mobileSidebarOpen = false
+    if (isMobileView && !isTop) closeMobileSidebar()
   }
 
   function getCategoryIconValue(item: NavigationItem) {
@@ -360,12 +369,39 @@
   }
 
   function handleDocumentKeyDown(event: KeyboardEvent): void {
-    if (event.key !== 'Escape') return
-    if (openTopMenuId) {
+    if (isKeyboardEventFromOpenDialog(event)) return
+    const target = event.target instanceof Node ? event.target : document.activeElement
+    if (event.key === 'Escape' && openTopMenuId) {
       closeTopMenu(true)
       return
     }
-    if (mobileSidebarOpen) mobileSidebarOpen = false
+    if (!mobileSidebarOpen || !isMobileView || isTop) return
+
+    if (event.key === 'Escape') {
+      closeMobileSidebar(event)
+      return
+    }
+
+    if (event.key !== 'Tab') return
+    if (!navigationRoot || !(target instanceof Node) || !navigationRoot.contains(target)) return
+    const focusable = Array.from(navigationRoot.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+    )).filter((element) => element.tabIndex >= 0)
+    if (focusable.length === 0) return
+
+    const first = focusable[0]
+    const last = focusable[focusable.length - 1]
+    const activeElement = document.activeElement
+    if (!navigationRoot.contains(activeElement)) {
+      event.preventDefault()
+      first.focus()
+    } else if (event.shiftKey && activeElement === first) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && activeElement === last) {
+      event.preventDefault()
+      first.focus()
+    }
   }
 
   function updateOverflowState(): void {
@@ -632,6 +668,7 @@
     class="toc-mobile-btn"
     class:hidden={!isMobileView}
     onclick={handleMobileBtnClick}
+    bind:this={mobileSidebarToggle}
     aria-label="目录导航"
     aria-expanded={mobileSidebarOpen}
   >
@@ -641,7 +678,7 @@
   </button>
 
   {#if isMobileView && mobileSidebarOpen}
-    <button type="button" class="sidebar-overlay" onclick={closeMobileSidebar} aria-label="关闭目录导航"></button>
+    <button type="button" class="sidebar-overlay" tabindex="-1" onclick={closeMobileSidebar} aria-label="关闭目录导航"></button>
   {/if}
 
   <aside
@@ -649,6 +686,7 @@
     class:expanded={isExpanded}
     class:persistent={isPersistentLeft}
     class:mobile-hidden={isMobileView && !mobileSidebarOpen}
+    inert={isMobileView && !mobileSidebarOpen}
     aria-label="分类导航"
     onmouseenter={handleMouseEnter}
     onmouseleave={handleMouseLeave}

@@ -53,6 +53,7 @@
   import { getAdminBookmarkCategoryOptions } from './lib/adminListState'
   import { getNextThemePreference, resolveAppThemeState } from './lib/appThemeState'
   import { installPublicDataFocusRefresh } from './lib/publicDataFocusRefresh'
+  import { isKeyboardEventFromOpenDialog } from './lib/nativeDialog'
   import { adminStore, authStore, configStore, isAuthenticated, publicStore } from './lib/stores'
   import { readPreferredThemeMode, writePreferredThemeMode } from './lib/themePreference'
   import {
@@ -189,16 +190,22 @@
   }
   let loginModalOpen = $state(false)
   let homeFocusCategoryId: number | null = $state(null)
+  let homeGuideOpen = $state(false)
   let spotlightOpen = $state(false)
+  let spotlightReturnFocus: HTMLElement | null = $state.raw(null)
   let viewBookmark: PublicBookmark | null = $state.raw(null)
+  let viewBookmarkReturnFocus: HTMLElement | null = $state.raw(null)
 
   function anyBlockingModalOpen(): boolean {
-    return loginModalOpen || categoryModalOpen || bookmarkModalOpen || Boolean(confirmDialog) || Boolean(viewBookmark)
+    return loginModalOpen || homeGuideOpen || categoryModalOpen || bookmarkModalOpen || Boolean(confirmDialog) || Boolean(viewBookmark)
   }
 
   async function openSpotlight(): Promise<void> {
     if (spotlightOpen || anyBlockingModalOpen()) return
     if (currentView !== 'home' || !canSeeHome) return
+    spotlightReturnFocus = typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
     await lazyComponents.ensure('SearchSpotlight')
     // 懒加载是异步的：其间可能开了模态或切了视图/登出。加载完成后重新校验，
     // 否则会与刚打开的模态并发出现，破坏 D-e 模态互斥与单槽滚动锁。
@@ -218,18 +225,30 @@
     await bookmarkController.openCreate(undefined, url)
   }
 
-  function openBookmarkView(bookmark: PublicBookmark): void {
+  function openBookmarkView(bookmark: PublicBookmark, returnFocusTo?: HTMLElement | null): void {
+    viewBookmarkReturnFocus = returnFocusTo?.isConnected
+      ? returnFocusTo
+      : spotlightReturnFocus?.isConnected
+        ? spotlightReturnFocus
+        : null
     viewBookmark = bookmark
   }
 
   function closeBookmarkView(): void {
     viewBookmark = null
+    viewBookmarkReturnFocus = null
   }
 
   // 全局快捷键集中在 App：决策逻辑见 lib/appShortcuts（Ctrl+K / Cmd+K / 「/」 唤起 Spotlight，Esc 关闭）；
   // 模态互斥由 openSpotlight 内部把关。
   function handleGlobalKeyDown(event: KeyboardEvent): void {
-    const action = resolveGlobalShortcut(event, { homeActive: currentView === 'home' && canSeeHome, spotlightOpen })
+    if ((event.key === 'Tab' || event.key === 'Escape') && isKeyboardEventFromOpenDialog(event)) return
+    // The native Spotlight dialog handles its own Escape cancel request.
+    if (spotlightOpen && event.key === 'Escape') return
+    const action = resolveGlobalShortcut(event, {
+      homeActive: currentView === 'home' && canSeeHome && !homeGuideOpen,
+      spotlightOpen,
+    })
     if (!action) return
     event.preventDefault()
     if (action === 'close-spotlight') closeSpotlight()
@@ -259,6 +278,7 @@
   const publicData = $derived($publicStore.data)
   const adminData = $derived($adminStore.data)
   const canSeeHome = $derived(canSeeHomeView({ publicMode: config?.public_mode, authenticated: $isAuthenticated }))
+  const showPublicLoadError = $derived(currentView === 'home' && !canSeeHome && config?.public_mode !== false)
   const homeTitle = $derived(publicData?.settings.site_title ?? config?.site_title ?? 'CF-Navs')
 
   const adminCategories = $derived(toAdminCategories(adminData.categories, adminData.bookmarks))
@@ -285,7 +305,12 @@
   })
 
   $effect.pre(() => {
-    if (shouldOpenLoginGate({ booting, currentView, canSeeHome })) {
+    if (shouldOpenLoginGate({
+      booting,
+      currentView,
+      publicMode: config?.public_mode,
+      authenticated: $isAuthenticated,
+    })) {
       void lazyComponents.ensure('LoginModal')
       loginModalOpen = true
       currentView = 'login'
@@ -333,6 +358,10 @@
     setPreferredThemeMode(getNextThemePreference(themeMode))
   }
 
+  function refreshVisibleDataWhenIdle(): Promise<unknown> {
+    return booting ? Promise.resolve() : refreshVisibleData()
+  }
+
   function requestConfirmation(options: ConfirmDialogInput): Promise<boolean> {
     return confirmController.request(options)
   }
@@ -375,6 +404,23 @@
   let deletingCategoryId = $state(initialCategoryState.deletingId)
   let categoryError = $state(initialCategoryState.error)
   let categoryCreateReturnToHome = $state(initialCategoryState.createReturnToHome)
+  let categoryModalReturnFocus: HTMLElement | null = $state.raw(null)
+
+  function openAdminCreateCategory(trigger?: HTMLElement): void {
+    categoryModalReturnFocus = getCategoryModalTrigger(trigger)
+    void categoryController.openCreate()
+  }
+
+  function openAdminEditCategory(category: Parameters<typeof categoryController.openEdit>[0], trigger?: HTMLElement): void {
+    categoryModalReturnFocus = getCategoryModalTrigger(trigger)
+    void categoryController.openEdit(category)
+  }
+
+  function getCategoryModalTrigger(trigger?: HTMLElement): HTMLElement | null {
+    return trigger ?? (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null)
+  }
 
   // 书签的新建 / 编辑 / 提交 / 删除 / 批量删除 / 批量移动 / 排序 / 跨分类整理见 lib/appBookmarkController，
   // 与分类控制器共用同一个 editIntent。
@@ -458,7 +504,7 @@
     if (!boot.start()) return
     // 切回已打开的标签页时按会话状态刷新（Issue #25 跨标签页设置同步 / Issue #29
     // 登录态保留私密视图）：登录态走登录态聚合刷新，未登录走公开刷新。
-    stopPublicDataFocusRefresh = installPublicDataFocusRefresh(() => refreshVisibleData())
+    stopPublicDataFocusRefresh = installPublicDataFocusRefresh(refreshVisibleDataWhenIdle)
   })
 
   onDestroy(() => {
@@ -499,7 +545,7 @@
 {:else}
   <div class="app-shell" in:fade={{ duration: prefersReducedMotion ? 0 : 260, delay: prefersReducedMotion ? 0 : 60 }}>
     <Toast />
-    {#if rootError}
+    {#if rootError && !showPublicLoadError}
       <div class="app-alert">{rootError}</div>
     {/if}
 
@@ -524,6 +570,7 @@
           activeThemeMode={themeMode}
           onToggleTheme={handleToggleTheme}
           onOpenSearch={openSpotlight}
+          onGuideOpenChange={(open) => { homeGuideOpen = open }}
         />
       </div>
     {:else if currentView === 'login'}
@@ -532,6 +579,17 @@
         title="请先登录管理员账号"
         message="当前站点未公开，登录后再加载后台管理界面。"
       />
+    {:else if showPublicLoadError}
+      <section class="public-data-error" role="alert">
+        <div class="public-data-error-card">
+          <p class="eyebrow">CF-Navs</p>
+          <h1>暂时无法加载公开内容</h1>
+          <p>{rootError || '无法确认当前站点状态，请检查网络连接后重试。'}</p>
+          <button type="button" class="public-data-retry" onclick={() => void boot.initializeApp()}>
+            重新加载
+          </button>
+        </div>
+      </section>
     {:else if AdminPage}
       <AdminPage
         isAuthenticated={$isAuthenticated}
@@ -550,14 +608,15 @@
         settingsError={settingsError}
         settingsValue={settingsValue}
         categoryModalOpen={categoryModalOpen}
+        categoryModalReturnFocus={categoryModalReturnFocus}
         categoryModalMode={categoryModalMode}
         activeCategory={activeCategory}
         canSeeHome={canSeeHome}
         onOpenLogin={authController.openLogin}
         onLogout={authController.logout}
       onSwitchToHome={() => { replaceBrowserPath('/'); currentView = 'home' }}
-        onOpenCreateCategory={categoryController.openCreate}
-        onEditCategory={categoryController.openEdit}
+        onOpenCreateCategory={openAdminCreateCategory}
+        onEditCategory={openAdminEditCategory}
         onDeleteCategory={categoryController.remove}
         onBatchDeleteCategories={categoryController.batchRemove}
         onCloseCategoryModal={categoryController.close}
@@ -641,6 +700,7 @@
     {#if SearchSpotlight}
       <SearchSpotlight
         open={spotlightOpen}
+        returnFocusTo={spotlightReturnFocus}
         bookmarks={publicData?.bookmarks ?? []}
         categories={publicData?.categories ?? []}
         onClose={closeSpotlight}
@@ -650,7 +710,7 @@
     {/if}
 
     {#if viewBookmark}
-      <BookmarkLinkModal title={viewBookmark.title} url={viewBookmark.url} onClose={closeBookmarkView} />
+      <BookmarkLinkModal title={viewBookmark.title} url={viewBookmark.url} returnFocusTo={viewBookmarkReturnFocus} onClose={closeBookmarkView} />
     {/if}
 
 

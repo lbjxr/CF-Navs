@@ -4,6 +4,7 @@
   import { tick } from 'svelte'
   import { getAnchoredOverlayPosition } from '../lib/navigationLayout'
   import CategoryIcon from './CategoryIcon.svelte'
+  import { isKeyboardEventFromOpenDialog } from '../lib/nativeDialog'
 
   type HomeCategoryScopeItem = {
     id: number
@@ -154,6 +155,7 @@
   }
 
   function handleWindowKeyDown(event: KeyboardEvent): void {
+    if (isKeyboardEventFromOpenDialog(event)) return
     if (!moreOpen || event.key !== 'Escape') return
     event.preventDefault()
     closeMore(true)

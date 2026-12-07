@@ -10,6 +10,7 @@ import AdminTabContent from '../../src/components/admin/AdminTabContent.svelte'
 import ThemeBackgroundCard from '../../src/components/settings/ThemeBackgroundCard.svelte'
 import Toast from '../../src/components/Toast.svelte'
 import SettingsProbe from '../helpers/level2/SettingsProbe.svelte'
+import { installNativeDialogStub } from '../helpers/nativeDialog'
 import { loadBookmarkContextMenu } from '../../src/lib/lazyBookmarkContextMenu'
 import { toastStore } from '../../src/lib/toast'
 import type { BackgroundSetting, PublicBookmark, PublicCategory } from '../../shared/types'
@@ -22,6 +23,7 @@ import type { BackgroundSetting, PublicBookmark, PublicCategory } from '../../sh
 
 const fetchSiteMeta = vi.fn()
 const iconifySearch = vi.fn()
+let nativeDialog: ReturnType<typeof installNativeDialogStub>
 vi.mock('../../src/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/lib/api')>()
   return {
@@ -36,6 +38,7 @@ vi.mock('../../src/lib/dataService', async (importOriginal) => {
 })
 
 beforeEach(() => {
+  nativeDialog = installNativeDialogStub()
   vi.stubGlobal('IntersectionObserver', undefined)
   vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })))
   Element.prototype.scrollIntoView = () => {}
@@ -49,6 +52,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  nativeDialog.restore()
   vi.useRealTimers()
   vi.unstubAllGlobals()
   fetchSiteMeta.mockReset()
@@ -324,7 +328,7 @@ describe('CategoryEditModal', () => {
 const spotCategories: PublicCategory[] = [{ id: 1, title: '工具', parent_id: null, icon: null, sort: 0 } as PublicCategory]
 
 describe('SearchSpotlight', () => {
-  it('打开时锁滚动并聚焦输入框，关闭时解锁、还原焦点；重开清空查询', async () => {
+  it('打开时锁滚动并聚焦输入框，关闭时解锁原生模态；重开清空查询', async () => {
     const opener = document.createElement('button')
     document.body.appendChild(opener)
     opener.focus()
@@ -340,7 +344,7 @@ describe('SearchSpotlight', () => {
     await rerender({ open: false, bookmarks, categories: spotCategories })
     await flush()
     expect(document.body.style.overflow).toBe('')
-    expect(document.activeElement).toBe(opener)
+    expect(nativeDialog.close).toHaveBeenCalledTimes(1)
     await rerender({ open: true, bookmarks, categories: spotCategories })
     await flush()
     expect((screen.getByRole('combobox') as HTMLInputElement).value).toBe('')
@@ -359,6 +363,19 @@ describe('SearchSpotlight', () => {
     expect(input.getAttribute('aria-activedescendant')).toBe('spotlight-opt-0')
     await fireEvent.mouseEnter(screen.getAllByRole('option')[1])
     expect(input.getAttribute('aria-activedescendant')).toBe('spotlight-opt-1')
+  })
+
+  it('输入框的 Home 与 End 保持原生编辑键语义，不移动结果高亮', async () => {
+    const many = Array.from({ length: 3 }, (_, i) => makeBookmark({ id: i + 1, title: `Item${i}`, click_count: 3 - i } as never))
+    render(SearchSpotlight, { props: { open: true, bookmarks: many, categories: spotCategories } })
+    await flush()
+    const input = screen.getByRole('combobox')
+    const initialActiveId = input.getAttribute('aria-activedescendant')
+
+    expect(await fireEvent.keyDown(input, { key: 'End' })).toBe(true)
+    expect(input.getAttribute('aria-activedescendant')).toBe(initialActiveId)
+    expect(await fireEvent.keyDown(input, { key: 'Home', shiftKey: true })).toBe(true)
+    expect(input.getAttribute('aria-activedescendant')).toBe(initialActiveId)
   })
 
   it('结果行副标题显示分类名，无分类时回落为链接', async () => {

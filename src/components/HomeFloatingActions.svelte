@@ -3,6 +3,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte'
   import type { ThemeMode } from '../../shared/types'
+  import { isKeyboardEventFromOpenDialog } from '../lib/nativeDialog'
 
   type AsyncVoid<T = void> = T | Promise<T>
   const BACK_TO_TOP_VISIBILITY_OFFSET = 320
@@ -163,6 +164,7 @@
   }
 
   function handleWindowKeyDown(event: KeyboardEvent) {
+    if (isKeyboardEventFromOpenDialog(event)) return
     if (!menuOpen || event.key !== 'Escape') return
     event.preventDefault()
     closeMenu(true)
@@ -202,6 +204,27 @@
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <circle cx="11" cy="11" r="7" />
       <path d="m20 20-3.5-3.5" />
+    </svg>
+  </button>
+  <button
+    type="button"
+    class="icon-button actions-menu-trigger"
+    data-testid="home-actions-menu-trigger"
+    aria-haspopup="true"
+    aria-expanded={menuOpen}
+    aria-controls={menuId}
+    onclick={toggleMenu}
+    onpointerenter={handleMenuPointerEnter}
+    onpointerleave={handleMenuPointerLeave}
+    onfocusin={cancelMenuClose}
+    onfocusout={handleMenuFocusOut}
+    bind:this={menuTrigger}
+    title="设置菜单"
+    aria-label="设置菜单"
+  >
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="m9.5 3-.5 2-1.7 1-2-.6-2.5 4.2 1.5 1.4v2l-1.5 1.4 2.5 4.2 2-.6 1.7 1 .5 2h5l.5-2 1.7-1 2 .6 2.5-4.2-1.5-1.4v-2l1.5-1.4-2.5-4.2-2 .6-1.7-1-.5-2Z" />
+      <circle cx="12" cy="12" r="3" />
     </svg>
   </button>
   <div
@@ -285,27 +308,6 @@
       </button>
     {/if}
   </div>
-  <button
-    type="button"
-    class="icon-button actions-menu-trigger"
-    data-testid="home-actions-menu-trigger"
-    aria-haspopup="true"
-    aria-expanded={menuOpen}
-    aria-controls={menuId}
-    onclick={toggleMenu}
-    onpointerenter={handleMenuPointerEnter}
-    onpointerleave={handleMenuPointerLeave}
-    onfocusin={cancelMenuClose}
-    onfocusout={handleMenuFocusOut}
-    bind:this={menuTrigger}
-    title="设置菜单"
-    aria-label="设置菜单"
-  >
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="m9.5 3-.5 2-1.7 1-2-.6-2.5 4.2 1.5 1.4v2l-1.5 1.4 2.5 4.2 2-.6 1.7 1 .5 2h5l.5-2 1.7-1 2 .6 2.5-4.2-1.5-1.4v-2l1.5-1.4-2.5-4.2-2 .6-1.7-1-.5-2Z" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
-  </button>
 </div>
 
 {#if showBackToTop}
@@ -343,6 +345,7 @@
   .actions-group {
     display: none;
     gap: 0.5rem;
+    order: 1;
   }
 
   .floating-actions.menu-open .actions-group {
@@ -351,6 +354,7 @@
 
   .floating-actions .actions-menu-trigger {
     display: flex;
+    order: 2;
   }
 
   .actions-menu-trigger svg {

@@ -40,11 +40,17 @@ describe('app navigation helpers', () => {
     })
   })
 
-  it('opens the login gate only after boot when home becomes inaccessible', () => {
-    expect(shouldOpenLoginGate({ booting: false, currentView: 'home', canSeeHome: false })).toBe(true)
-    expect(shouldOpenLoginGate({ booting: true, currentView: 'home', canSeeHome: false })).toBe(false)
-    expect(shouldOpenLoginGate({ booting: false, currentView: 'admin', canSeeHome: false })).toBe(false)
-    expect(shouldOpenLoginGate({ booting: false, currentView: 'home', canSeeHome: true })).toBe(false)
+  it('opens the login gate only after boot confirms private mode for a logged-out visitor', () => {
+    expect(shouldOpenLoginGate({ booting: false, currentView: 'home', publicMode: false, authenticated: false })).toBe(true)
+    expect(shouldOpenLoginGate({ booting: true, currentView: 'home', publicMode: false, authenticated: false })).toBe(false)
+    expect(shouldOpenLoginGate({ booting: false, currentView: 'admin', publicMode: false, authenticated: false })).toBe(false)
+    expect(shouldOpenLoginGate({ booting: false, currentView: 'home', publicMode: true, authenticated: false })).toBe(false)
+    expect(shouldOpenLoginGate({ booting: false, currentView: 'home', publicMode: false, authenticated: true })).toBe(false)
+  })
+
+  it('keeps unknown public mode on the retryable failure path instead of opening login', () => {
+    expect(shouldOpenLoginGate({ booting: false, currentView: 'home', publicMode: undefined, authenticated: false })).toBe(false)
+    expect(shouldOpenLoginGate({ booting: false, currentView: 'home', publicMode: null, authenticated: false })).toBe(false)
   })
 
   it('does not reveal the home view from cache while an admin route is booting', () => {
