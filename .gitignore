@@ -1,37 +1,73 @@
-# Dependencies and build output
+# Dependencies and generated build/test output
 node_modules/
-dist/
+/dist/
+/dist-server/
 .wrangler/
+*.tsbuildinfo
+/coverage/
+
+# Python tooling (scripts/translate_readme_index.py)
+__pycache__/
+*.pyc
+*.pyo
 
 # Local environment and deployment configuration
+.env
+.env.*
+!.env.example
+!.env.*.example
 .dev.vars
-wrangler.local.toml
+.dev.vars.*
+!.dev.vars.example
+!.dev.vars.*.example
+/wrangler.local.toml
+/docker/compose.override.yaml
+/docker/compose.override.yml
+
+# Node runtime data, SQLite journals and database backups
+/data/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
 
 # Local-only verification target: real domains and browser settings stay here
-verify.local.json
+/verify.local.json
 
 # Local agent/tool configuration
 .agents/
 .claude/
+.claude-job/
 .codex/
 AGENTS.md
 
 # Logs and operating-system files
 *.log
 .DS_Store
+Thumbs.db
+Desktop.ini
+# Literal directory left by Windows tools that did not expand the variable.
+/%SystemDrive%/
 
 # Temporary and archived development artifacts
-tmp/
-_archive/*
-!_archive/README.md
+/tmp/
+/_archive/*
+!/_archive/README.md
 
 # Local-only documentation, drafts, and test captures
-docs/history/
-docs/local/
-docs/drafts/
-docs/screenshots/local-*
-docs/screenshots/test-*
+/docs/history/
+/docs/local/
+/docs/drafts/
+/docs/screenshots/local-*
+/docs/screenshots/test-*
 
 # IDE configuration
 .idea/
-dist-server/
