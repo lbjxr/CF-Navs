@@ -164,7 +164,7 @@ try {
     assert.equal(held.length, 2, 'Data and editor chunk must start together')
     result.shellMs = await cdp.call(() => window.__shellMs)
     assert(result.shellMs < 250, `Shell took ${result.shellMs} ms`)
-    const state = await cdp.call(() => ({ reading: document.querySelector('[role="status"]')?.textContent, save: Boolean(document.querySelector('[data-testid="bookmark-modal"] button[type="submit"]')), overflow: document.body.style.overflow }))
+    const state = await cdp.call(() => ({ reading: document.querySelector('[data-testid="bookmark-modal"] [role="status"]')?.textContent, save: Boolean(document.querySelector('[data-testid="bookmark-modal"] button[type="submit"]')), overflow: document.body.style.overflow }))
     assert.match(state.reading, /正在读取书签/)
     assert(!state.save)
     assert.equal(state.overflow, 'hidden')

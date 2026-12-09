@@ -138,37 +138,14 @@ export const PUBLIC_DATA_SETTINGS_KEYS = [
  ...PUBLIC_SETTINGS_KEYS,
 ] as const satisfies readonly (keyof Settings)[]
 
+type PublicSettingKey = typeof PUBLIC_SETTINGS_KEYS[number]
+
 export function toPublicSettings(settings: Settings): PublicSettings {
- return {
-  site_title: settings.site_title,
-  site_title_color: settings.site_title_color,
-  site_title_font_size: settings.site_title_font_size,
-  theme: settings.theme,
-  background_preset_id: settings.background_preset_id,
-  custom_accent_color: settings.custom_accent_color,
-  custom_dark_accent_color: settings.custom_dark_accent_color,
-  background: settings.background,
-  backgrounds: settings.backgrounds,
-  search_engine: settings.search_engine,
-  image_host_url: settings.image_host_url,
-  card_size: settings.card_size,
-  card_style: settings.card_style,
-  card_icon_size: settings.card_icon_size,
-  category_display: settings.category_display,
-  card_show_description: settings.card_show_description,
-  card_description_mode: settings.card_description_mode,
-  card_background_color: settings.card_background_color,
-  card_background_opacity: settings.card_background_opacity,
-  card_icon_show_title: settings.card_icon_show_title,
-  card_text_color: settings.card_text_color,
-  search_box_show: settings.search_box_show,
-  search_engine_selector_show: settings.search_engine_selector_show,
-  content_layout: settings.content_layout,
-  navigation: settings.navigation,
-  footer_html: settings.footer_html,
-  custom_css: settings.custom_css,
-  custom_js: settings.custom_js,
-  most_visited_count: settings.most_visited_count,
-  site_title_show: settings.site_title_show,
+ // The fixed tuple bounds the partial construction; the return type checks its completeness.
+ const out = {} as Pick<Settings, PublicSettingKey>
+ const copy = <K extends PublicSettingKey>(key: K) => {
+  out[key] = settings[key]
  }
+ for (const key of PUBLIC_SETTINGS_KEYS) copy(key)
+ return out
 }

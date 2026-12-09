@@ -60,6 +60,36 @@ describe('shared settings metadata', () => {
     expect(publicSettings.category_display.child_title_color).toBe('#00ff00')
   })
 
+  it('does not read or publish enumerable private settings', () => {
+    const source = Object.defineProperties({ ...settings }, {
+      admin_username: { enumerable: true, get() { throw new Error('private username read') } },
+      admin_password: { enumerable: true, get() { throw new Error('private password read') } },
+    })
+    const publicSettings = toPublicSettings(source)
+
+    expect(Object.keys(publicSettings)).toEqual([...PUBLIC_SETTINGS_KEYS])
+    for (const key of ['public_mode', 'browser_sync_enabled', 'admin_username', 'admin_password']) {
+      expect(Object.hasOwn(publicSettings, key), key).toBe(false)
+    }
+  })
+
+  it('preserves ordinary own properties, undefined values and nested references without changing the source', () => {
+    const source = Object.freeze(Object.defineProperty({ ...settings }, 'custom_css', { value: undefined }))
+    const publicSettings = toPublicSettings(source)
+
+    expect(publicSettings).not.toBe(source)
+    expect(Object.getPrototypeOf(publicSettings)).toBe(Object.prototype)
+    expect(Object.keys(publicSettings)).toEqual([...PUBLIC_SETTINGS_KEYS])
+    expect(Object.getOwnPropertyDescriptor(publicSettings, 'custom_css')).toEqual({
+      value: undefined, enumerable: true, writable: true, configurable: true,
+    })
+    for (const key of ['background', 'backgrounds', 'search_engine', 'card_size', 'category_display', 'content_layout', 'navigation'] as const) {
+      expect(publicSettings[key], key).toBe(source[key])
+    }
+    expect(source.custom_css).toBeUndefined()
+    expect(source.public_mode).toBe(true)
+  })
+
   it('uses the public data key registry to fetch public mode plus public fields', () => {
     expect(PUBLIC_DATA_SETTINGS_KEYS).toEqual(['public_mode', ...PUBLIC_SETTINGS_KEYS])
   })

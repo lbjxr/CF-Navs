@@ -73,18 +73,6 @@ export function getCategoryPathMap<T extends CategoryLike>(categories: T[]): Map
   return paths
 }
 
-export function getCategoryAncestorIds<T extends CategoryLike>(categories: T[]): Map<number, number | null> {
-  const categoryById = new Map(categories.map((category) => [category.id, category]))
-  const ancestors = new Map<number, number | null>()
-
-  for (const category of categories) {
-    const parent = category.parent_id == null ? null : categoryById.get(category.parent_id)
-    ancestors.set(category.id, parent?.parent_id == null ? parent?.id ?? null : null)
-  }
-
-  return ancestors
-}
-
 export function filterCategoryForest<T extends CategoryLike>(
   forest: CategoryNode<T>[],
   visibleCategoryIds: Set<number>,

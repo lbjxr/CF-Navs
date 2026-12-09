@@ -9,7 +9,7 @@
     createAdminListPage,
     createAdminSortDraft,
     filterAdminBookmarks,
-    getAdminCategoryTitle,
+    getAdminCategoryPathMap,
     getAdminBookmarkCategoryOptions,
     pickMajorityCategoryId,
     getAdminListTotalPages,
@@ -20,6 +20,7 @@
     type AdminBookmarkSortState,
     reorderAdminSortDraft,
     getHiddenCategoryIds,
+    getAdminSelectedPageCount,
   } from '../../lib/adminListState'
   import { getBookmarkFallbackIcon, getBookmarkIconUrl, hasBookmarkImageIcon } from '../../lib/bookmarkIconDisplay'
   import { iconAccessKey, withIconAccessKey } from '../../lib/iconAccessKey'
@@ -29,7 +30,6 @@
   import { sortableList, type SortHandler } from '../../lib/sortableList'
   import CachedBookmarkIcon from '../CachedBookmarkIcon.svelte'
   import './adminListPanels.css'
-  import { DEFAULT_PAGE_SIZE } from '../../lib/pagination'
   import { untrack } from 'svelte'
 
   type AsyncVoid<T = void> = T | Promise<T>
@@ -85,8 +85,8 @@
   let moveError = $state('')
   let moving = $state(false)
 
-  const getCategoryTitle = (categoryId: string | number) =>
-    getAdminCategoryTitle(categories, categoryId)
+  const categoryTitleById = $derived(getAdminCategoryPathMap(categories))
+  const getCategoryTitle = (categoryId: string | number) => categoryTitleById.get(categoryId) ?? '未分类'
 
   // 以下按原 `$:` 的拓扑顺序声明。两条写回自身的语句（页码夹回、选择剔除）改为 $effect.pre，
   // 与原语句一样先于 DOM 更新执行，只在值确实变化时写回。
@@ -106,7 +106,8 @@
   $effect.pre(() => {
     const list = bookmarks
     untrack(() => {
-      const next = new Set([...selectedIds].filter((id) => list.some((bookmark) => Number(bookmark.id) === id)))
+      const ids = new Set(list.map((bookmark) => Number(bookmark.id)))
+      const next = new Set([...selectedIds].filter((id) => !Number.isNaN(id) && ids.has(id)))
       if (next.size !== selectedIds.size) selectedIds = next
     })
   })
@@ -118,14 +119,7 @@
   const moveTargetNotice = $derived(moveTargetId == null
     ? ''
     : findCategoryTreeOption(moveCategoryOptions, moveTargetId)?.notice ?? '')
-  const selectedPageCount = $derived(new Set(
-    selectedBookmarks
-      .map((bookmark) => {
-        const index = filteredBookmarks.findIndex((item) => Number(item.id) === Number(bookmark.id))
-        return index >= 0 ? Math.floor(index / DEFAULT_PAGE_SIZE) + 1 : null
-      })
-      .filter((pageNumber): pageNumber is number => pageNumber !== null),
-  ).size)
+  const selectedPageCount = $derived(getAdminSelectedPageCount(filteredBookmarks, selectedIds))
   const selectionPageSummary = $derived(selectedPageCount > 0 ? `（跨 ${selectedPageCount} 页）` : '（当前筛选外仍保留）')
 
 
