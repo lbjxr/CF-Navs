@@ -4,8 +4,7 @@ import { getBookmarkIconUrl } from '../../src/lib/bookmarkIconDisplay'
 import {
   deriveBookmarkCardIconBase,
   createBookmarkCardIconStateKey,
-  deriveBookmarkCardIconState,
-  shouldReadBookmarkLocalIconCache,
+  deriveBookmarkCardIconUrl,
 } from '../../src/lib/bookmarkCardIconState'
 
 function bookmark(overrides: Partial<PublicBookmark> = {}): PublicBookmark {
@@ -36,17 +35,23 @@ function state(overrides: Partial<PublicBookmark> = {}, input: {
   shouldWaitForLocalIconCache?: boolean
   iconAccessKey?: string
 } = {}) {
-  return deriveBookmarkCardIconState({
-    bookmark: bookmark(overrides),
+  const value = bookmark(overrides)
+  const baseState = deriveBookmarkCardIconBase({
+    bookmark: value,
     iconInView: input.iconInView ?? true,
+    shouldWaitForLocalIconCache: input.shouldWaitForLocalIconCache,
+    iconAccessKey: input.iconAccessKey,
+  })
+  const urlState = deriveBookmarkCardIconUrl({
+    bookmark: value,
+    baseState,
     cachedIconFailed: input.cachedIconFailed ?? false,
     fallbackFailed: input.fallbackFailed ?? false,
     syncLocalCachedIconUrl: input.syncLocalCachedIconUrl,
     localCachedIconUrl: input.localCachedIconUrl,
     localCachePending: input.localCachePending,
-    shouldWaitForLocalIconCache: input.shouldWaitForLocalIconCache,
-    iconAccessKey: input.iconAccessKey,
   })
+  return { ...baseState, ...urlState }
 }
 
 describe('bookmark card icon state', () => {
@@ -213,16 +218,16 @@ describe('bookmark card icon state', () => {
     expect(result.hasRenderableIcon).toBe(false)
   })
 
-  it('exposes local cache read decisions as a pure helper', () => {
-    expect(shouldReadBookmarkLocalIconCache({
+  it('derives local cache read decisions independently from URL display state', () => {
+    expect(deriveBookmarkCardIconBase({
       bookmark: bookmark({ icon: 'https://cdn.example.com/icon.png', icon_source: 'custom' }),
       iconInView: true,
-    })).toBe(true)
+    }).shouldReadLocalIconCache).toBe(true)
 
-    expect(shouldReadBookmarkLocalIconCache({
+    expect(deriveBookmarkCardIconBase({
       bookmark: bookmark({ icon: 'mdi:home', icon_source: 'iconify' }),
       iconInView: true,
-    })).toBe(false)
+    }).shouldReadLocalIconCache).toBe(false)
 
     const base = deriveBookmarkCardIconBase({
       bookmark: bookmark({ icon: 'data:image/png;base64,raw', icon_source: 'custom' as IconSource }),

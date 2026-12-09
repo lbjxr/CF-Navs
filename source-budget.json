@@ -1,0 +1,6 @@
+{
+  "_note": "六个产品目录的源码预算，含 JSON 与工作树新文件；单位为物理行、非空行、UTF-8 字节。scripts/check-source-size.mjs 是统一统计口径。有意增大预算时在同一提交的变更记录说明原因。",
+  "physicalLines": 49404,
+  "nonEmptyLines": 43996,
+  "utf8Bytes": 1726303
+}

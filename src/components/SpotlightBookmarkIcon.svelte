@@ -12,13 +12,10 @@
     deriveBookmarkCardIconBase,
     deriveBookmarkCardIconUrl,
   } from '../lib/bookmarkCardIconState'
-  import { createIconRetry } from '../lib/iconRetry'
+  import { createBookmarkImageController, emptyBookmarkImageState } from '../lib/bookmarkImageController'
   import { buildIconStyle } from '../lib/bookmarkIconDisplay'
   import {
-    fetchBookmarkIcon,
-    fetchCachedBookmarkIconUrl,
     readCachedBookmarkIconDataUri,
-    revokeLocalIconUrl,
   } from '../lib/localBookmarkIconCache'
   import BookmarkIcon from './BookmarkIcon.svelte'
 
@@ -33,20 +30,11 @@
 
   let { bookmark, iconAccessKey = '', reuseCompletedObject = false }: Props = $props()
 
-  let cachedIconFailed = $state(false)
-  let fallbackFailed = $state(false)
-  let localCachedIconUrl = $state('')
-  // 只在处理器与加载函数里读写，不进模板。
-  let localIconReady = false
-  const iconRetry = createIconRetry(() => {
-    if (iconBaseState.proxiedHttpIconUrl) {
-      void loadLocalCachedIcon(iconBaseState.localCacheKey, false, iconBaseState.proxiedHttpIconUrl)
-    }
-  })
-  let localCachePending = $state(false)
-  // 只在下面的副作用里比较，不进模板。
-  let iconStateKey = ''
-  const localCacheRequest = { current: 0 }
+  let imageState = $state.raw(emptyBookmarkImageState)
+  const imageController = createBookmarkImageController(
+    () => ({ baseState: iconBaseState, localActive: localImage.active, reuseCompletedObject }),
+    (value) => { imageState = value },
+  )
 
   // watch 对同一 id 返回同一个 store，`$iconDisplayOverride` 不会反复重订阅。
   const iconDisplayOverride = $derived(bookmarkIconDisplay.watch(bookmark.id))
@@ -69,133 +57,31 @@
   const iconUrlState = $derived(deriveBookmarkCardIconUrl({
     bookmark: iconBookmark,
     baseState: iconBaseState,
-    cachedIconFailed,
-    fallbackFailed,
+    cachedIconFailed: imageState.cachedIconFailed,
+    fallbackFailed: imageState.fallbackFailed,
     syncLocalCachedIconUrl,
-    localCachedIconUrl,
-    localCachePending,
+    localCachedIconUrl: imageState.localCachedIconUrl,
+    localCachePending: imageState.localCachePending,
   }))
   const iconUrl = $derived(localImage.active ? localImage.url : iconUrlState.hasRenderableIcon ? iconUrlState.iconUrl : '')
   const iconStyle = $derived(buildIconStyle(ICON_SIZE, {
     customBackground: bookmark.icon_background_color ?? '',
   }))
   const nextStateKey = $derived(iconBaseState.nextIconStateKey + ':' + localImage.active)
-  // 状态键变化时复位并重新加载；原语句的语法依赖是 nextStateKey 与 iconBaseState / localImage
-  // （三者都已含在键里或随键变化），被调用函数里读写的 localCachedIconUrl 等不作为依赖。
+  // Cache mutations run untracked; identity changes own resets and cancellation.
   $effect.pre(() => {
     const key = nextStateKey
-    const baseState = iconBaseState
-    const localActive = localImage.active
-    untrack(() => {
-      if (key === iconStateKey) return
-      iconStateKey = key
-      cachedIconFailed = false
-      fallbackFailed = false
-      localIconReady = false
-      iconRetry.reset()
-      resetLocalCachedIconUrl()
-      if (baseState.shouldReadLocalIconCache && !localActive) {
-        void loadLocalCachedIcon(
-          baseState.localCacheKey,
-          baseState.shouldWaitForLocalIconCache,
-          baseState.shouldUseIconProxy ? baseState.proxiedHttpIconUrl : '',
-        )
-      } else {
-        localCacheRequest.current += 1
-        localCachePending = false
-      }
-    })
+    untrack(() => imageController.set(key))
   })
-
-  function resetLocalCachedIconUrl(): void {
-    if (!localCachedIconUrl) return
-    revokeLocalIconUrl(localCachedIconUrl)
-    localCachedIconUrl = ''
-  }
-
-  async function loadLocalCachedIcon(cacheKey: string, waitForLocalCache: boolean, remoteUrl: string): Promise<void> {
-    if (localImage.active) return
-    if (waitForLocalCache) localCachePending = true
-
-    const result = await fetchCachedBookmarkIconUrl(cacheKey, localCacheRequest)
-    if (result.stale) return
-    const requestSequence = localCacheRequest.current
-    if (result.url) {
-      localIconReady = true
-      resetLocalCachedIconUrl()
-      localCachedIconUrl = result.url
-      localCachePending = false
-      return
-    }
-
-    if (remoteUrl) {
-      const remote = await fetchBookmarkIcon(cacheKey, remoteUrl, {
-        reuseCompletedObject: reuseCompletedObject || iconBaseState.hasProjectedImageIcon,
-      })
-      if (requestSequence !== localCacheRequest.current) {
-        if (remote.url) revokeLocalIconUrl(remote.url)
-        return
-      }
-      localIconReady = remote.status === 'ready'
-      if (remote.url) {
-        resetLocalCachedIconUrl()
-        localCachedIconUrl = remote.url
-        cachedIconFailed = false
-        fallbackFailed = false
-      } else if (!localCachedIconUrl) {
-        cachedIconFailed = true
-        fallbackFailed = true
-      }
-      if (remote.status === 'retryable') iconRetry.failed()
-      else if (remote.status === 'unavailable') iconRetry.reset()
-    }
-
-    localCachePending = false
-  }
 
   function handleIconError(): void {
     if (localImage.active) { localView.failed(); return }
-    if (localCachedIconUrl) {
-      resetLocalCachedIconUrl()
-      localIconReady = false
-      if (iconBaseState.proxiedHttpIconUrl) {
-        cachedIconFailed = true
-        fallbackFailed = true
-        iconRetry.failed()
-      }
-      return
-    }
-
-    // An uncached HTTP <img> never went through fetchBookmarkIcon. Its error must
-    // enter the same recovery path; otherwise only opening the editor can fetch
-    // the icon server-side and reset the failed card (Issue #28).
-    if (!iconBaseState.hasEmbeddedIcon && iconBaseState.proxiedHttpIconUrl) {
-      cachedIconFailed = true
-      fallbackFailed = true
-      iconRetry.failed()
-      return
-    }
-
-    if (!cachedIconFailed && (iconBaseState.hasEmbeddedIcon || iconBaseState.shouldUseIconProxy)) {
-      cachedIconFailed = true
-      if (iconBaseState.shouldUseIconProxy) iconRetry.failed()
-      return
-    }
-
-    fallbackFailed = true
-  }
-
-  function handleIconLoad(): void {
-    if (localIconReady) iconRetry.reset()
-    localCachePending = false
-    fallbackFailed = false
+    imageController.failed()
   }
 
   onDestroy(() => {
     localView.destroy()
-    iconRetry.dispose()
-    localCacheRequest.current += 1
-    resetLocalCachedIconUrl()
+    imageController.destroy()
   })
 </script>
 
@@ -209,7 +95,7 @@
     hasCustomBackground={Boolean(bookmark.icon_background_color)}
     variant="compact"
     onError={handleIconError}
-    onLoad={handleIconLoad}
+    onLoad={imageController.loaded}
   />
 </span>
 

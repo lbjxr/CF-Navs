@@ -6,7 +6,7 @@ import {
   CATEGORY_DISPLAY_DEFAULTS,
   normalizeCategoryDisplaySetting,
 } from '../../shared/settings'
-import type { SettingsFormValue } from './appData'
+import { toSettingsForm, type SettingsFormValue } from './appData'
 import { parseCssColor, splitCssColorAlpha } from './color'
 import {
   gradientPresets,
@@ -98,18 +98,7 @@ export const emptySettingsForm: SettingsFormModel = {
 
 export function cloneSettingsForm(source: SettingsFormModel): SettingsFormModel {
   return {
-    site_title: source.site_title,
-    site_title_color: source.site_title_color,
-    site_title_font_size: source.site_title_font_size,
-    public_mode: source.public_mode,
-    browser_sync_enabled: source.browser_sync_enabled,
-    theme: source.theme,
-    background_preset_id: source.background_preset_id,
-    custom_accent_color: source.custom_accent_color,
-    custom_dark_accent_color: source.custom_dark_accent_color,
-    custom_css: source.custom_css,
-    custom_js: source.custom_js,
-    image_host_url: source.image_host_url,
+    ...toSettingsForm(source),
     background: { ...source.background },
     backgrounds: {
       light: { ...source.backgrounds.light },
@@ -120,22 +109,10 @@ export function cloneSettingsForm(source: SettingsFormModel): SettingsFormModel 
       engines: source.search_engine.engines.map((engine) => ({ ...engine })),
     },
     card_size: { ...source.card_size },
-    card_style: source.card_style,
-    card_icon_size: source.card_icon_size,
     category_display: { ...source.category_display },
     card_show_description: source.card_description_mode === 'always',
-    card_description_mode: source.card_description_mode,
-    card_background_color: source.card_background_color,
-    card_background_opacity: source.card_background_opacity,
-    card_icon_show_title: source.card_icon_show_title,
-    card_text_color: source.card_text_color,
-    search_box_show: source.search_box_show,
-    search_engine_selector_show: source.search_engine_selector_show,
     content_layout: { ...source.content_layout },
     navigation: { ...source.navigation },
-    footer_html: source.footer_html,
-    most_visited_count: source.most_visited_count,
-    site_title_show: source.site_title_show,
   }
 }
 

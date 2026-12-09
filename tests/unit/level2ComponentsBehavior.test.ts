@@ -1,28 +1,35 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/svelte'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte'
 import { tick } from 'svelte'
 import BookmarkCard from '../../src/components/BookmarkCard.svelte'
 import BookmarkEditModal from '../../src/components/BookmarkEditModal.svelte'
 import CategoryEditModal from '../../src/components/CategoryEditModal.svelte'
 import SearchSpotlight from '../../src/components/SearchSpotlight.svelte'
-import AdminTabContent from '../../src/components/admin/AdminTabContent.svelte'
+import Admin from '../../src/views/Admin.svelte'
 import ThemeBackgroundCard from '../../src/components/settings/ThemeBackgroundCard.svelte'
 import Toast from '../../src/components/Toast.svelte'
-import SettingsProbe from '../helpers/level2/SettingsProbe.svelte'
 import { installNativeDialogStub } from '../helpers/nativeDialog'
 import { loadBookmarkContextMenu } from '../../src/lib/lazyBookmarkContextMenu'
 import { toastStore } from '../../src/lib/toast'
 import type { BackgroundSetting, PublicBookmark, PublicCategory } from '../../shared/types'
 
 // 代码审查三轮第 26 项（APP_SPLIT_PLAN 第 8i 步）：迁移前写成的行为基线。
-// 层级 2 的 6 个组件与 Toast 直接挂载，经 DOM、回调与 rerender 观察 `$:` / 本地状态 / 窗口监听 / 派发的效果。
+// 层级 2 的组件与 Toast 直接挂载，经 DOM、回调与 rerender 观察 `$:` / 本地状态 / 窗口监听 / 派发的效果。
 // 既有 bookmarkIconRecovery / bookmarkCardLocalIconCache / lazyBookmarkContextMenu / searchSpotlight /
 // uiLeafComponentsBehavior / level1ComponentsBehavior 继续覆盖各自部分。
 // 迁移为 runes 时本文件只允许随 ThemeBackgroundCard 的派发事件改为回调 prop 而改写对应订阅方式。
+// 后台分派收回 Admin 后，原 AdminTabContent 用例改从真实标签入口触发，保留加载与 props 转交断言。
 
 const fetchSiteMeta = vi.fn()
 const iconifySearch = vi.fn()
+const settingsImport = vi.hoisted(() => ({ release: null as (() => void) | null, resolved: false }))
+vi.mock('../../src/components/SettingsPanel.svelte', async () => {
+  await new Promise<void>(resolve => { settingsImport.release = resolve })
+  const { default: SettingsProbe } = await import('../helpers/level2/SettingsProbe.svelte')
+  settingsImport.resolved = true
+  return { default: SettingsProbe }
+})
 let nativeDialog: ReturnType<typeof installNativeDialogStub>
 vi.mock('../../src/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/lib/api')>()
@@ -387,24 +394,108 @@ describe('SearchSpotlight', () => {
   })
 })
 
-describe('AdminTabContent', () => {
+describe('Admin tab content', () => {
   it('按 activeTab 切换面板，设置页把 props 转交懒加载的设置组件', async () => {
     const onSubmitSettings = vi.fn()
-    const { container, rerender } = render(AdminTabContent, { props: { activeTab: 'settings', settingsPanelComponent: null } })
+    const { container, rerender } = render(Admin, { props: { isAuthenticated: true } })
+    expect(screen.getByRole('heading', { name: '分类列表' })).toBeTruthy()
+    const main = container.querySelector('#admin-main') as HTMLElement
+    expect(main.classList.contains('admin-content')).toBe(true)
+    expect(main.tabIndex).toBe(-1)
+    await fireEvent.click(screen.getByTestId('admin-tab-settings'))
     expect(container.textContent).toContain('Loading settings...')
-    await rerender({ activeTab: 'settings', settingsPanelComponent: SettingsProbe as never, settingsValue: { site_title: 'X' } as never, settingsLoading: true, settingsSaving: false, settingsError: '出错', onSubmitSettings })
+    await rerender({ settingsValue: { site_title: 'X' } as never, settingsLoading: true, settingsSaving: false, settingsError: '出错', onSubmitSettings })
+    await fireEvent.click(screen.getByTestId('admin-tab-backup'))
+    expect(container.querySelector('#import-source')).not.toBeNull()
+    await vi.waitFor(() => expect(settingsImport.release).not.toBeNull())
+    settingsImport.release?.()
+    await vi.waitFor(() => expect(settingsImport.resolved).toBe(true))
+    await flush()
+    expect(container.querySelector('[data-testid="settings-probe"]')).toBeNull()
+    await fireEvent.click(screen.getByTestId('admin-tab-settings'))
     const probe = container.querySelector('[data-testid="settings-probe"]') as HTMLElement
     expect(probe.dataset.loading).toBe('true')
+    expect(probe.dataset.saving).toBe('false')
     expect(probe.dataset.error).toBe('出错')
     expect(probe.dataset.title).toBe('X')
+    expect(probe.dataset.sessionActive).toBe('true')
     await fireEvent.click(probe)
     expect(onSubmitSettings).toHaveBeenCalledWith({ ok: true })
+    await rerender({ settingsSaving: true, isAuthenticated: false })
+    expect(probe.dataset.saving).toBe('true')
+    expect(probe.dataset.sessionActive).toBe('false')
 
-    await rerender({ activeTab: 'backup' })
+    await fireEvent.click(screen.getByTestId('admin-tab-backup'))
     expect(container.querySelector('#import-source')).not.toBeNull()
-    await rerender({ activeTab: 'analytics' })
+    await fireEvent.click(screen.getByTestId('admin-tab-analytics'))
     expect(container.querySelector('.admin-content')?.children.length).toBeGreaterThan(0)
     expect(container.querySelector('#import-source')).toBeNull()
+  })
+
+  it('分类与书签入口保留创建、编辑、删除、批量删除和排序回调', async () => {
+    const categories = [
+      { id: 1, parent_id: null, title: 'First', sort: 1 },
+      { id: 2, parent_id: null, title: 'Second', sort: 2 },
+    ]
+    const bookmarks = [1, 2].map(id => ({ id, category_id: 1, title: `Site${id}`, url: `https://example.com/${id}`, open_method: 'new_tab' as const, sort: id }))
+    const onOpenCreateCategory = vi.fn()
+    const onEditCategory = vi.fn()
+    const onDeleteCategory = vi.fn()
+    const onOpenCreateBookmark = vi.fn()
+    const onSortCategories = vi.fn()
+    const onEditBookmark = vi.fn()
+    const onDeleteBookmark = vi.fn()
+    const onBatchDeleteBookmarks = vi.fn()
+    const onSortBookmarks = vi.fn()
+    const { container } = render(Admin, { props: { isAuthenticated: true, categories, bookmarks, onOpenCreateCategory, onEditCategory, onDeleteCategory, onOpenCreateBookmark, onSortCategories, onEditBookmark, onDeleteBookmark, onBatchDeleteBookmarks, onSortBookmarks } })
+    const createCategory = screen.getByTestId('admin-create-category-button')
+    await fireEvent.click(createCategory)
+    expect(onOpenCreateCategory).toHaveBeenCalledExactlyOnceWith(createCategory)
+    const category = within(container.querySelector('[data-category-id="1"]') as HTMLElement)
+    const editCategory = category.getByRole('button', { name: '编辑' })
+    await fireEvent.click(editCategory)
+    expect(onEditCategory).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 1 }), editCategory)
+    await fireEvent.click(category.getByRole('button', { name: '删除' }))
+    expect(onDeleteCategory).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 1 }))
+    await fireEvent.click(category.getByRole('button', { name: '加书签' }))
+    expect(onOpenCreateBookmark).toHaveBeenCalledExactlyOnceWith(1)
+    await fireEvent.click(screen.getByTestId('admin-category-sort-button'))
+    await fireEvent.click(screen.getByRole('button', { name: '保存排序' }))
+    await flush()
+    expect(onSortCategories).toHaveBeenCalledExactlyOnceWith(null, [1, 2])
+
+    await fireEvent.click(screen.getByTestId('admin-tab-bookmarks'))
+    await fireEvent.click(screen.getByRole('button', { name: '新增书签' }))
+    expect(onOpenCreateBookmark).toHaveBeenLastCalledWith()
+    const bookmark = within(container.querySelector('tbody tr') as HTMLElement)
+    await fireEvent.click(bookmark.getByRole('button', { name: '编辑' }))
+    expect(onEditBookmark).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 1 }))
+    await fireEvent.click(bookmark.getByRole('button', { name: '删除' }))
+    expect(onDeleteBookmark).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 1 }))
+    await fireEvent.click(screen.getByRole('checkbox', { name: '选择书签 Site1' }))
+    await fireEvent.click(screen.getByRole('button', { name: '删除已选 (1)' }))
+    expect(onBatchDeleteBookmarks).toHaveBeenCalledExactlyOnceWith([1])
+    await fireEvent.click(screen.getByRole('button', { name: '清除选择' }))
+    await fireEvent.click(screen.getByRole('button', { name: '排序' }))
+    await fireEvent.click(screen.getByRole('button', { name: '保存排序' }))
+    await flush()
+    expect(onSortBookmarks).toHaveBeenCalledExactlyOnceWith([1, 2])
+  })
+
+  it('Admin 持有导入来源，切换面板后保留绑定并把导入导出交给外层', async () => {
+    const onImportData = vi.fn()
+    const onExportData = vi.fn()
+    const { container } = render(Admin, { props: { isAuthenticated: true, categories: [{ id: 1, parent_id: null, title: 'First' }], onImportData, onExportData } })
+    await fireEvent.click(screen.getByTestId('admin-tab-backup'))
+    await fireEvent.click(screen.getByRole('button', { name: '导出备份' }))
+    expect(onExportData).toHaveBeenCalledExactlyOnceWith({ categoryIds: new Set([1]), includeSettings: true })
+    await fireEvent.change(screen.getByLabelText('导入来源'), { target: { value: 'sunpanel' } })
+    await fireEvent.click(screen.getByTestId('admin-tab-analytics'))
+    await fireEvent.click(screen.getByTestId('admin-tab-backup'))
+    expect((screen.getByLabelText('导入来源') as unknown as HTMLSelectElement).value).toBe('sunpanel')
+    const file = new File(['{}'], 'backup.json', { type: 'application/json' })
+    await fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } })
+    expect(onImportData).toHaveBeenCalledExactlyOnceWith(file, 'sunpanel', 'replace')
   })
 })
 

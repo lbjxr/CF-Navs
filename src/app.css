@@ -360,51 +360,6 @@ select.native-select:disabled {
   }
 }
 
-.app-toolbar {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 14px 20px;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
-  background: rgba(15, 23, 42, 0.78);
-  backdrop-filter: blur(14px);
-}
-
-.app-toolbar-group {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.app-toolbar button {
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  border-radius: 999px;
-  padding: 8px 14px;
-  background: rgba(255, 255, 255, 0.08);
-  color: #e5eefb;
-  cursor: pointer;
-  transition: var(--transition-base);
-}
-
-.app-toolbar button.active,
-.app-toolbar button:hover {
-  background: rgba(59, 130, 246, 0.2);
-  border-color: rgba(96, 165, 250, 0.5);
-}
-
-.app-toolbar button.ghost {
-  background: rgba(255, 255, 255, 0.04);
-}
-
-.app-toolbar button:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-
 .app-alert {
   margin: 16px 20px 0;
   padding: 12px 14px;
@@ -475,11 +430,6 @@ html[data-theme='dark'] .public-data-error-card p:not(.eyebrow) {
 }
 
 @media (max-width: 720px) {
-  .app-toolbar {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
   .app-splash {
     padding: 18px;
   }
@@ -491,14 +441,8 @@ html[data-theme='dark'] .public-data-error-card p:not(.eyebrow) {
 
 @media (prefers-reduced-motion: reduce) {
   .app-splash::after,
-  .app-splash-card--loading::before,
-  .app-splash-track::before,
   .app-splash-bar {
     animation: none;
-  }
-
-  .app-splash-track::before {
-    transform: translate3d(64%, 0, 0);
   }
 
   .app-splash-bar {

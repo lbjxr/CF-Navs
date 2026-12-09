@@ -560,19 +560,75 @@
   })
 </script>
 
+{#snippet categoryButton(item: NavigationItem, variant: 'top-root' | 'top-child' | 'side-root' | 'side-child')}
+  <button
+    type="button"
+    role={variant === 'top-child' ? 'menuitem' : undefined}
+    class={variant === 'top-root' ? 'top-item' : variant === 'side-root' ? 'toc-item' : variant === 'side-child' ? 'toc-child-item' : undefined}
+    title={item.title}
+    class:active={String(activeId) === String(item.id) || (variant === 'top-root' && String(activeParentId) === String(item.id))}
+    aria-current={variant !== 'top-child' && String(activeId) === String(item.id) ? 'location' : undefined}
+    onclick={() => handleItemClick(item.id)}
+  >
+    {#if variant === 'side-root'}
+      {#if item.icon || item.icon_display === 'image'}
+        <span class="toc-icon-slot">
+          <CategoryIcon category={getCategoryIconValue(item)} size="var(--category-root-icon-size, 26px)" className="toc-category-icon" iconAccessKey={publicCategoryIds.has(Number(item.categoryId)) ? '' : iconAccessKey} />
+        </span>
+      {:else}
+        <span class="toc-slip"></span>
+      {/if}
+      <span class="toc-title">{item.title}</span>
+    {:else if variant === 'top-root'}
+      {#if item.icon || item.icon_display === 'image'}
+        <CategoryIcon category={getCategoryIconValue(item)} size="var(--category-root-icon-size, 22px)" className="top-category-icon" iconAccessKey={publicCategoryIds.has(Number(item.categoryId)) ? '' : iconAccessKey} />
+      {/if}
+      <span>{item.title}</span>
+    {:else}
+      <span class={variant === 'top-child' ? 'top-submenu-title' : 'toc-child-title'}>
+        {#if item.icon || item.icon_display === 'image'}
+          <CategoryIcon category={getCategoryIconValue(item)} size={variant === 'top-child' ? 'var(--category-child-icon-size, 22px)' : 'var(--category-child-icon-size, 21px)'} className={variant === 'top-child' ? 'top-submenu-icon' : 'toc-child-icon'} iconAccessKey={publicCategoryIds.has(Number(item.categoryId)) ? '' : iconAccessKey} />
+        {/if}
+        <span>{item.title}</span>
+      </span>
+    {/if}
+    {#if item.count != null}<small>{item.count}</small>{/if}
+  </button>
+{/snippet}
+
+{#snippet parentToggle(item: NavigationItem, top: boolean)}
+  {@const expanded = top ? openTopMenuId === String(item.id) : expandedParentIds.has(String(item.id))}
+  <button
+    type="button"
+    class={top ? 'top-submenu-toggle' : 'toc-expand-button'}
+    aria-label={`${expanded ? '收起' : '展开'} ${item.title} 的子分类`}
+    aria-expanded={expanded}
+    onclick={(event) => toggleParent(item, top ? event : undefined)}
+  >
+    {top || expanded ? '▾' : '▸'}
+  </button>
+{/snippet}
+
+{#snippet scrollArrow(direction: -1 | 1)}
+  {@const left = direction === -1}
+  <button
+    type="button"
+    class="scroll-arrow"
+    class:scroll-arrow-left={left}
+    class:scroll-arrow-right={!left}
+    class:hidden={!overflow || isWrap}
+    disabled={left ? !canScrollLeft : !canScrollRight}
+    onclick={() => scrollTopTrack(direction)}
+    aria-label={left ? '向左滚动分类' : '向右滚动分类'}
+    title={left ? '向左滚动分类' : '向右滚动分类'}
+  >
+    {left ? '‹' : '›'}
+  </button>
+{/snippet}
+
 {#if isTop}
   <aside class="top-navigation" class:wrap={isWrap} bind:this={navigationRoot} data-testid="top-navigation" aria-label="分类导航">
-    <button
-      type="button"
-      class="scroll-arrow scroll-arrow-left"
-      class:hidden={!overflow || isWrap}
-      disabled={!canScrollLeft}
-      onclick={() => scrollTopTrack(-1)}
-      aria-label="向左滚动分类"
-      title="向左滚动分类"
-    >
-      ‹
-    </button>
+    {@render scrollArrow(-1)}
 
     <nav
       class="top-track"
@@ -588,46 +644,15 @@
     >
       {#each items as item (item.id)}
         <div class="top-item-group" data-navigation-id={item.id}>
-          <button
-            type="button"
-            class="top-item"
-            title={item.title}
-            class:active={String(activeId) === String(item.id) || String(activeParentId) === String(item.id)}
-            aria-current={String(activeId) === String(item.id) ? 'location' : undefined}
-            onclick={() => handleItemClick(item.id)}
-          >
-            {#if item.icon || item.icon_display === 'image'}
-              <CategoryIcon category={getCategoryIconValue(item)} size="var(--category-root-icon-size, 22px)" className="top-category-icon" iconAccessKey={publicCategoryIds.has(Number(item.categoryId)) ? '' : iconAccessKey} />
-            {/if}
-            <span>{item.title}</span>
-            {#if item.count != null}<small>{item.count}</small>{/if}
-          </button>
+          {@render categoryButton(item, 'top-root')}
           {#if item.children?.length}
-            <button
-              type="button"
-              class="top-submenu-toggle"
-              aria-label={`${openTopMenuId === String(item.id) ? '收起' : '展开'} ${item.title} 的子分类`}
-              aria-expanded={openTopMenuId === String(item.id)}
-              onclick={(event) => toggleParent(item, event)}
-            >
-              ▾
-            </button>
+            {@render parentToggle(item, true)}
           {/if}
         </div>
       {/each}
     </nav>
 
-    <button
-      type="button"
-      class="scroll-arrow scroll-arrow-right"
-      class:hidden={!overflow || isWrap}
-      disabled={!canScrollRight}
-      onclick={() => scrollTopTrack(1)}
-      aria-label="向右滚动分类"
-      title="向右滚动分类"
-    >
-      ›
-    </button>
+    {@render scrollArrow(1)}
 
     {#if openTopMenuId}
       {@const parent = items.find((item) => String(item.id) === openTopMenuId)}
@@ -642,21 +667,7 @@
           onkeydown={handleTopMenuKeyDown}
         >
           {#each parent.children as child (child.id)}
-            <button
-              type="button"
-              role="menuitem"
-              title={child.title}
-              class:active={String(activeId) === String(child.id)}
-              onclick={() => handleItemClick(child.id)}
-            >
-              <span class="top-submenu-title">
-                {#if child.icon || child.icon_display === 'image'}
-                  <CategoryIcon category={getCategoryIconValue(child)} size="var(--category-child-icon-size, 22px)" className="top-submenu-icon" iconAccessKey={publicCategoryIds.has(Number(child.categoryId)) ? '' : iconAccessKey} />
-                {/if}
-                <span>{child.title}</span>
-              </span>
-              {#if child.count != null}<small>{child.count}</small>{/if}
-            </button>
+            {@render categoryButton(child, 'top-child')}
           {/each}
         </div>
       {/if}
@@ -711,55 +722,15 @@
       {#each items as item (item.id)}
         <div class="toc-group">
           <div class="toc-parent-row">
-            <button
-              type="button"
-              class="toc-item"
-              title={item.title}
-              class:active={String(activeId) === String(item.id)}
-              aria-current={String(activeId) === String(item.id) ? 'location' : undefined}
-              onclick={() => handleItemClick(item.id)}
-            >
-              {#if item.icon || item.icon_display === 'image'}
-                <span class="toc-icon-slot">
-                  <CategoryIcon category={getCategoryIconValue(item)} size="var(--category-root-icon-size, 26px)" className="toc-category-icon" iconAccessKey={publicCategoryIds.has(Number(item.categoryId)) ? '' : iconAccessKey} />
-                </span>
-              {:else}
-                <span class="toc-slip"></span>
-              {/if}
-              <span class="toc-title">{item.title}</span>
-              {#if item.count != null}<small>{item.count}</small>{/if}
-            </button>
+            {@render categoryButton(item, 'side-root')}
             {#if item.children?.length}
-              <button
-                type="button"
-                class="toc-expand-button"
-                aria-label={`${expandedParentIds.has(String(item.id)) ? '收起' : '展开'} ${item.title} 的子分类`}
-                aria-expanded={expandedParentIds.has(String(item.id))}
-                onclick={() => toggleParent(item)}
-              >
-                {expandedParentIds.has(String(item.id)) ? '▾' : '▸'}
-              </button>
+              {@render parentToggle(item, false)}
             {/if}
           </div>
           {#if item.children?.length && expandedParentIds.has(String(item.id)) && isExpanded}
             <div class="toc-children">
               {#each item.children as child (child.id)}
-                <button
-                  type="button"
-                  class="toc-child-item"
-                  title={child.title}
-                  class:active={String(activeId) === String(child.id)}
-                  aria-current={String(activeId) === String(child.id) ? 'location' : undefined}
-                  onclick={() => handleItemClick(child.id)}
-                >
-                  <span class="toc-child-title">
-                    {#if child.icon || child.icon_display === 'image'}
-                      <CategoryIcon category={getCategoryIconValue(child)} size="var(--category-child-icon-size, 21px)" className="toc-child-icon" iconAccessKey={publicCategoryIds.has(Number(child.categoryId)) ? '' : iconAccessKey} />
-                    {/if}
-                    <span>{child.title}</span>
-                  </span>
-                  {#if child.count != null}<small>{child.count}</small>{/if}
-                </button>
+                {@render categoryButton(child, 'side-child')}
               {/each}
             </div>
           {/if}
@@ -814,13 +785,8 @@
   }
 
   :global(html[data-theme='dark'][data-background-preset^='paper-']) :is(.toc-mobile-btn, .toc-sidebar, .top-navigation) {
-    --toc-surface: rgb(var(--card-bg-rgb) / calc(var(--card-bg-opacity, 0.9) * 0.88));
-    --toc-surface-strong: rgb(var(--card-bg-rgb) / var(--card-bg-opacity, 0.9));
-    --toc-item-bg: color-mix(in srgb, var(--home-accent-color) 8%, rgb(var(--card-bg-rgb) / var(--card-bg-opacity, 0.9)));
-    --toc-item-hover-bg: color-mix(in srgb, var(--home-accent-color) 14%, rgb(var(--card-bg-rgb) / var(--card-bg-opacity, 0.9)));
     --toc-item-border: color-mix(in srgb, var(--home-accent-color) 18%, transparent);
     --toc-border: color-mix(in srgb, var(--home-accent-color) 22%, transparent);
-    --toc-accent: var(--home-accent-color);
   }
 
   .top-navigation {

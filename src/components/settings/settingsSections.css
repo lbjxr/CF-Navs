@@ -187,6 +187,33 @@
 
 /* ---------- 开关行 ---------- */
 
+.settings-panel .field-switch,
+.settings-panel .nav-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid var(--sp-toggle-border);
+  border-radius: 12px;
+  padding: 13px 15px;
+  background: var(--sp-toggle-bg);
+}
+
+.settings-panel .field-switch.disabled,
+.settings-panel .nav-switch-row.disabled {
+  opacity: 0.58;
+}
+
+.settings-panel .switch-copy,
+.settings-panel .nav-switch-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--sp-label);
+  font-size: 14px;
+  font-weight: 600;
+}
+
 .settings-panel .toggle-field {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;

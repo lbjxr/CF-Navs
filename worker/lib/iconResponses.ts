@@ -64,10 +64,9 @@ function edgeCache(): Cache {
 type CacheWritableContext = { executionCtx?: { waitUntil(promise: Promise<unknown>): void } }
 
 // request 为 null 表示这次响应不允许进共享缓存（私密对象的签名授权路径）。
-export function cacheResponse(context: CacheWritableContext, request: Request | null, response: Response) {
-  if (!request) return
-
-  context.executionCtx?.waitUntil(edgeCache().put(request, response.clone()))
+export function cacheResponse(context: CacheWritableContext, request: Request | null, response: Response): Response {
+  if (request) context.executionCtx?.waitUntil(edgeCache().put(request, response.clone()))
+  return response
 }
 
 // 图标代理是匿名可访问的，而 edge cache 的键是整个请求 URL。不归一化的话
@@ -107,9 +106,7 @@ export function cachedFallbackIconResponse(
   url: string,
   cacheControl = ICON_FALLBACK_CACHE,
 ): Response {
-  const response = fallbackIconResponse(title, url, cacheControl)
-  cacheResponse(context, request, response)
-  return response
+  return cacheResponse(context, request, fallbackIconResponse(title, url, cacheControl))
 }
 
 /**

@@ -17,7 +17,7 @@
   import { getLoadedBookmarkContextMenu, loadBookmarkContextMenu, preloadBookmarkContextMenuWhenIdle } from '../lib/lazyBookmarkContextMenu'
   import BookmarkLinkModal from './BookmarkLinkModal.svelte'
   import { getInfoCardTrackWidth, getIconCardTrackWidth } from '../lib/bookmarkCardLayout'
-  import { createIconRetry } from '../lib/iconRetry'
+  import { createBookmarkImageController, emptyBookmarkImageState } from '../lib/bookmarkImageController'
   import { buildIconStyle } from '../lib/bookmarkIconDisplay'
   import {
     BOOKMARK_CONTEXT_MENU_OPEN_EVENT,
@@ -33,10 +33,7 @@
   } from '../lib/bookmarkCardIconState'
   import { observeIconVisibility } from '../lib/iconVisibility'
   import {
-    fetchBookmarkIcon,
-    fetchCachedBookmarkIconUrl,
     readCachedBookmarkIconDataUri,
-    revokeLocalIconUrl,
   } from '../lib/localBookmarkIconCache'
 
   type AsyncVoid<T = void> = T | Promise<T>
@@ -88,18 +85,11 @@
     sourceCategoryTitle = '',
   }: Props = $props()
 
-  let cachedIconFailed = $state(false)
-  let fallbackFailed = $state(false)
-  let localCachedIconUrl = $state('')
-  // 只在处理器与加载函数里读写，不进模板。
-  let localIconReady = false
-  const iconRetry = createIconRetry(() => {
-    if (iconBaseState.proxiedHttpIconUrl) {
-      void loadLocalCachedIcon(iconBaseState.localCacheKey, false, iconBaseState.proxiedHttpIconUrl)
-    }
-  })
-  let localCachePending = $state(false)
-  const localCacheRequest = { current: 0 }
+  let imageState = $state.raw(emptyBookmarkImageState)
+  const imageController = createBookmarkImageController(
+    () => ({ baseState: iconBaseState, localActive: localImage.active, reuseCompletedObject }),
+    (value) => { imageState = value },
+  )
   let iconInView = $state(false)
   let shellElement: HTMLDivElement | null = $state(null)
   let stopIconVisibilityObserver: (() => void) | null = null
@@ -107,7 +97,6 @@
   let modalOpen = $state(false)
   let modalReturnFocusTo: HTMLElement | null = $state.raw(null)
   // 以下只在副作用 / 处理器里比较或读写，不进模板。
-  let iconStateKey = ''
   let windowListenersAttached = false
   let contextMenuInstanceId = Math.random().toString(36).slice(2)
   let longPressTimer: ReturnType<typeof setTimeout> | null = null
@@ -157,40 +146,20 @@
   const syncLocalCachedIconUrl = $derived(iconInView && !iconBaseState.hasEmbeddedIcon
     ? readCachedBookmarkIconDataUri(localCacheKey) ?? ''
     : '')
-  // 状态键变化时复位并重新加载；原语句的语法依赖是 nextIconStateKey 与 iconBaseState / localImage
-  // （三者都已含在键里或随键变化），被调用函数里读写的 localCachedIconUrl 等不作为依赖。
+  // The identity includes visibility, access keys and trusted-copy activation.
+  // Cache mutations run untracked so they cannot reset their own pending work.
   $effect.pre(() => {
     const key = nextIconStateKey
-    const baseState = iconBaseState
-    const localActive = localImage.active
-    untrack(() => {
-      if (key === iconStateKey) return
-      iconStateKey = key
-      cachedIconFailed = false
-      fallbackFailed = false
-      localIconReady = false
-      iconRetry.reset()
-      resetLocalCachedIconUrl()
-      if (baseState.shouldReadLocalIconCache && !localActive) {
-        void loadLocalCachedIcon(
-          baseState.localCacheKey,
-          baseState.shouldWaitForLocalIconCache,
-          baseState.shouldUseIconProxy ? baseState.proxiedHttpIconUrl : '',
-        )
-      } else {
-        localCacheRequest.current += 1
-        localCachePending = false
-      }
-    })
+    untrack(() => imageController.set(key))
   })
   const iconUrlState = $derived(deriveBookmarkCardIconUrl({
     bookmark: iconBookmark,
     baseState: iconBaseState,
-    cachedIconFailed,
-    fallbackFailed,
+    cachedIconFailed: imageState.cachedIconFailed,
+    fallbackFailed: imageState.fallbackFailed,
     syncLocalCachedIconUrl,
-    localCachedIconUrl,
-    localCachePending,
+    localCachedIconUrl: imageState.localCachedIconUrl,
+    localCachePending: imageState.localCachePending,
   }))
   const iconUrl = $derived(localImage.active ? localImage.url : iconUrlState.iconUrl)
   const hasRenderableIcon = $derived(localImage.active ? Boolean(localImage.url) : iconUrlState.hasRenderableIcon)
@@ -217,91 +186,9 @@
     const active = contextMenuOpen || modalOpen
     untrack(() => syncWindowListeners(active))
   })
-  function resetLocalCachedIconUrl() {
-    if (localCachedIconUrl) {
-      revokeLocalIconUrl(localCachedIconUrl)
-      localCachedIconUrl = ''
-    }
-  }
-
-  async function loadLocalCachedIcon(cacheKey: string, waitForLocalCache: boolean, remoteUrl: string) {
-    if (localImage.active) return
-    if (waitForLocalCache) {
-      localCachePending = true
-    }
-
-    const result = await fetchCachedBookmarkIconUrl(cacheKey, localCacheRequest)
-    if (result.stale) return
-    const requestSequence = localCacheRequest.current
-    if (result.url) {
-      localIconReady = true
-      resetLocalCachedIconUrl()
-      localCachedIconUrl = result.url
-      localCachePending = false
-      return
-    }
-
-    if (remoteUrl) {
-      const remote = await fetchBookmarkIcon(cacheKey, remoteUrl, {
-        reuseCompletedObject: reuseCompletedObject || iconBaseState.hasProjectedImageIcon,
-      })
-      if (requestSequence !== localCacheRequest.current) {
-        if (remote.url) revokeLocalIconUrl(remote.url)
-        return
-      }
-      localIconReady = remote.status === 'ready'
-      if (remote.url) {
-        resetLocalCachedIconUrl()
-        localCachedIconUrl = remote.url
-        cachedIconFailed = false
-        fallbackFailed = false
-      } else if (!localCachedIconUrl) {
-        cachedIconFailed = true
-        fallbackFailed = true
-      }
-      if (remote.status === 'retryable') iconRetry.failed()
-      else if (remote.status === 'unavailable') iconRetry.reset()
-    }
-
-    localCachePending = false
-  }
-
   function handleIconError() {
     if (localImage.active) { localView.failed(); return }
-    if (localCachedIconUrl) {
-      resetLocalCachedIconUrl()
-      localIconReady = false
-      if (iconBaseState.proxiedHttpIconUrl) {
-        cachedIconFailed = true
-        fallbackFailed = true
-        iconRetry.failed()
-      }
-      return
-    }
-
-    // An uncached HTTP <img> never went through fetchBookmarkIcon. Its error must
-    // enter the same recovery path; otherwise only opening the editor can fetch
-    // the icon server-side and reset the failed card (Issue #28).
-    if (!iconBaseState.hasEmbeddedIcon && iconBaseState.proxiedHttpIconUrl) {
-      cachedIconFailed = true
-      fallbackFailed = true
-      iconRetry.failed()
-      return
-    }
-
-    if (!cachedIconFailed && (iconBaseState.hasEmbeddedIcon || iconBaseState.shouldUseIconProxy)) {
-      cachedIconFailed = true
-      if (iconBaseState.shouldUseIconProxy) iconRetry.failed()
-      return
-    }
-
-    fallbackFailed = true
-  }
-
-  function handleIconLoad() {
-    if (localIconReady) iconRetry.reset()
-    localCachePending = false
-    fallbackFailed = false
+    imageController.failed()
   }
 
   function closeContextMenu() {
@@ -511,10 +398,8 @@
 
   onDestroy(() => {
     localView.destroy()
-    iconRetry.dispose()
-    localCacheRequest.current += 1
+    imageController.destroy()
     disconnectIconObserver()
-    resetLocalCachedIconUrl()
     syncWindowListeners(false)
     clearLongPress()
   })
@@ -555,7 +440,7 @@
       onLinkClick={handleLinkClick}
       onContextMenu={handleContextMenu}
       onIconError={handleIconError}
-      onIconLoad={handleIconLoad}
+      onIconLoad={imageController.loaded}
     />
   {:else}
     <BookmarkCardCompact
@@ -574,7 +459,7 @@
       onLinkClick={handleLinkClick}
       onContextMenu={handleContextMenu}
       onIconError={handleIconError}
-      onIconLoad={handleIconLoad}
+      onIconLoad={imageController.loaded}
     />
   {/if}
 

@@ -1,13 +1,24 @@
-// 首页渲染只需要预设的卡片 / 强调 / 文字颜色。完整预设（名称、描述、渐变背景，约 17KB）
+// 首页渲染只需要预设的卡片 / 强调 / 文字颜色。完整预设（名称、描述、渐变背景）
 // 只在设置面板里用，留在 themePresets.ts 随设置 chunk 懒加载（代码审查二轮第 4 项）。
-// 这里的值必须与 themePresets.ts 一致：tests/unit/themePresetRender.test.ts 逐项比对。
+// 完整预设在设置面板按需组合这份唯一的渲染颜色表，首页不加载背景元数据。
 
-import type { GradientPresetId, ThemeGradientPreset } from './themePresets'
+import type { BackgroundPresetId } from '../../shared/types'
 
-export type PresetRenderTokens = Pick<ThemeGradientPreset,
-  | 'surface' | 'cardBackgroundColor' | 'darkCardBackgroundColor' | 'accentColor' | 'darkAccentColor'
-  | 'accentTextColor' | 'darkAccentTextColor'
-  | 'lightCardTitleColor' | 'lightCardDescriptionColor' | 'darkCardTitleColor' | 'darkCardDescriptionColor'>
+export type GradientPresetId = Exclude<BackgroundPresetId, 'custom'>
+
+export type PresetRenderTokens = {
+  surface: 'glass' | 'flat'
+  cardBackgroundColor: string
+  darkCardBackgroundColor: string
+  accentColor: string
+  darkAccentColor: string
+  accentTextColor: string
+  darkAccentTextColor: string
+  lightCardTitleColor: string
+  lightCardDescriptionColor: string
+  darkCardTitleColor: string
+  darkCardDescriptionColor: string
+}
 
 function glass(accentColor: string, darkAccentColor: string): PresetRenderTokens {
   return {

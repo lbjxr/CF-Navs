@@ -1,4 +1,4 @@
-import { Hono, type MiddlewareHandler } from 'hono'
+import { Hono, type Handler, type MiddlewareHandler } from 'hono'
 import type { IconAccessResp } from '../../shared/types'
 import { ErrCode } from '../../shared/types'
 import {
@@ -34,6 +34,7 @@ import { createIconAccessGrant, verifyIconAccessGrant } from '../lib/iconSignatu
 import { getJwtSecret, refreshJwtSecretAfterVerifyFailure } from '../lib/jwt'
 import { decodeVersionedIcon } from '../lib/iconRevision'
 import { fail, ok } from '../lib/response'
+import type { AppContext } from '../lib/routeHelpers'
 import type { HonoEnv } from '../types'
 
 // 公开：图标代理（Iconify 预览、书签/分类对象图标，匿名可见性闸门在各自处理器内）。
@@ -103,9 +104,7 @@ iconRoutes.get('/iconify/:prefix/:name', async (c) => {
       )
     }
 
-    const response = iconBytesToResponse(outcome.icon, ICON_SUCCESS_CACHE)
-    cacheResponse(c, cacheKey, response)
-    return response
+    return cacheResponse(c, cacheKey, iconBytesToResponse(outcome.icon, ICON_SUCCESS_CACHE))
   } catch {
     return fallbackIconResponse(c.req.param('name').replace(/\.svg$/i, ''), iconUrl)
   }
@@ -166,34 +165,36 @@ const objectIconClientCache: MiddlewareHandler<HonoEnv> = async (c, next) => {
     : ICON_FAILURE_CACHE)
 }
 
-iconRoutes.get('/icon/:id', objectIconClientCache, async (c) => {
-  const id = Number(c.req.param('id'))
-  if (!Number.isInteger(id) || id <= 0) {
-    return errorIconResponse('invalid id', 400)
-  }
-
-  // 授权状态要在 catch 里也能用：带合法 key 的请求即使走进异常分支，响应也必须是
-  // `private, no-store`，绝不能被浏览器 HTTP 缓存当成公开图标留下。
-  let authorized = false
-  try {
-    const access = await resolveIconAccess(c)
-    const cacheKey = access.cacheKey
-    const successCache = access.successCache
-    const fallbackCache = access.fallbackCache
-    authorized = access.authorized
-    if (!authorized && !await isBookmarkIconAnonymouslyVisibleById(c.env.DB, id)) {
-      // 不可见/未知对象的兜底不能写入共享 cache：公开→私密、分类移动和陈旧 orphan
-      // 都必须在下一次请求重新经过权威可见性闸门。
-      return fallbackIconResponse('', '', ICON_FAILURE_CACHE)
-    }
-
-    if (cacheKey) {
-      const cached = await getCachedResponse(cacheKey)
-      if (cached) {
-        return cached
+function objectIconHandler(
+  anonymouslyVisible: (db: D1Database, id: number) => Promise<boolean>,
+  serve: (c: AppContext, id: number, access: IconAccessMode) => Promise<Response>,
+  errorResponse: typeof fallbackIconResponse,
+  errorCache: string,
+): Handler<HonoEnv> {
+  return async (c) => {
+    const id = Number(c.req.param('id'))
+    if (!Number.isInteger(id) || id <= 0) return errorIconResponse('invalid id', 400)
+    // Keep authorization visible to catch; even a failed private read remains no-store.
+    let authorized = false
+    try {
+      const access = await resolveIconAccess(c)
+      authorized = access.authorized
+      // The authoritative ancestor/privacy check precedes every shared-cache lookup.
+      // Invisible and unknown objects return the same uncached response.
+      if (!authorized && !await anonymouslyVisible(c.env.DB, id)) {
+        return fallbackIconResponse('', '', ICON_FAILURE_CACHE)
       }
+      const cached = access.cacheKey ? await getCachedResponse(access.cacheKey) : undefined
+      return cached ?? await serve(c, id, access)
+    } catch {
+      return errorResponse('', '', authorized ? ICON_PRIVATE_CACHE : errorCache)
     }
+  }
+}
 
+iconRoutes.get('/icon/:id', objectIconClientCache, objectIconHandler(
+  isBookmarkIconAnonymouslyVisibleById,
+  async (c, id, { cacheKey, successCache, fallbackCache }) => {
     let bookmark = await getBookmarkIconData(c.env.DB, id)
     if (!bookmark) {
       return fallbackIconResponse('', '', fallbackCache)
@@ -206,8 +207,7 @@ iconRoutes.get('/icon/:id', objectIconClientCache, async (c) => {
         bookmark = await getBookmarkIconData(c.env.DB, id)
         if (!bookmark) return fallbackIconResponse('', '', fallbackCache)
       } else {
-        cacheResponse(c, cacheKey, response)
-        return response
+        return cacheResponse(c, cacheKey, response)
       }
     }
 
@@ -219,8 +219,7 @@ iconRoutes.get('/icon/:id', objectIconClientCache, async (c) => {
       await setIconBlob(c.env.DB, id, bookmark.icon, bookmark)
       const response = dataUriToResponse(bookmark.icon, successCache)
       if (!response) return cachedFallbackIconResponse(c, cacheKey, bookmark.title, bookmark.url, fallbackCache)
-      cacheResponse(c, cacheKey, response)
-      return response
+      return cacheResponse(c, cacheKey, response)
     }
 
     if (!/^https?:\/\//i.test(bookmark.icon)) {
@@ -232,49 +231,18 @@ iconRoutes.get('/icon/:id', objectIconClientCache, async (c) => {
       return iconFetchFallbackResponse(c, cacheKey, outcome.failure, bookmark.title, bookmark.url, fallbackCache)
     }
 
-    const fetchedIcon = outcome.icon
-    if (isIconifyIconUrl(bookmark.icon)) {
-      const response = iconBytesToResponse(fetchedIcon, successCache)
-      cacheResponse(c, cacheKey, response)
-      return response
+    if (!isIconifyIconUrl(bookmark.icon)) {
+      await setIconBlob(c.env.DB, id, iconBytesToDataUri(outcome.icon), bookmark)
     }
+    return cacheResponse(c, cacheKey, iconBytesToResponse(outcome.icon, successCache))
+  },
+  fallbackIconResponse,
+  ICON_FALLBACK_CACHE,
+))
 
-    await setIconBlob(c.env.DB, id, iconBytesToDataUri(fetchedIcon), bookmark)
-    const response = iconBytesToResponse(fetchedIcon, successCache)
-    cacheResponse(c, cacheKey, response)
-    return response
-  } catch {
-    // 已解析为 authorized 的请求（合法 key）即便异常也不能回落到公开缓存策略。
-    return fallbackIconResponse('', '', authorized ? ICON_PRIVATE_CACHE : ICON_FALLBACK_CACHE)
-  }
-})
-
-iconRoutes.get('/category-icon/:id', objectIconClientCache, async (c) => {
-  const id = Number(c.req.param('id'))
-  if (!Number.isInteger(id) || id <= 0) {
-    return errorIconResponse('invalid id', 400)
-  }
-
-  // 同 /icon/:id：授权状态需要在 catch 中可见，保证合法 key 的异常响应也是 no-store。
-  let authorized = false
-  try {
-    const access = await resolveIconAccess(c)
-    const cacheKey = access.cacheKey
-    const successCache = access.successCache
-    const fallbackCache = access.fallbackCache
-    authorized = access.authorized
-    if (!authorized && !await isCategoryIconAnonymouslyVisible(c.env.DB, id)) {
-      // 私密、未知或循环分类的匿名兜底不写共享 cache，避免隐私翻转后复用旧正文。
-      return fallbackIconResponse('', '', ICON_FAILURE_CACHE)
-    }
-
-    if (cacheKey) {
-      const cached = await getCachedResponse(cacheKey)
-      if (cached) {
-        return cached
-      }
-    }
-
+iconRoutes.get('/category-icon/:id', objectIconClientCache, objectIconHandler(
+  isCategoryIconAnonymouslyVisible,
+  async (c, id, { authorized, cacheKey, successCache, fallbackCache }) => {
     const category = await getCategory(c.env.DB, id)
     if (!category) {
       // 授权路径也不能泄露「id 不存在」与「id 存在但无图标」的区别之外的信息，
@@ -284,15 +252,10 @@ iconRoutes.get('/category-icon/:id', objectIconClientCache, async (c) => {
     if (!category.icon && category.icon_blob) {
       const stored = decodeVersionedIcon(category.icon_blob)
       if (stored) {
-        const response = iconBytesToResponse(stored, successCache)
-        cacheResponse(c, cacheKey, response)
-        return response
+        return cacheResponse(c, cacheKey, iconBytesToResponse(stored, successCache))
       }
     }
-    if (!category.icon) {
-      return cachedFallbackIconResponse(c, cacheKey, category.title, '', fallbackCache)
-    }
-    const categoryIconUrl = normalizeCategoryIconUrl(category.icon)
+    const categoryIconUrl = category.icon ? normalizeCategoryIconUrl(category.icon) : null
     if (!categoryIconUrl) {
       return cachedFallbackIconResponse(c, cacheKey, category.title, '', fallbackCache)
     }
@@ -300,8 +263,7 @@ iconRoutes.get('/category-icon/:id', objectIconClientCache, async (c) => {
     if (categoryIconUrl.startsWith('data:image/')) {
       const response = dataUriToResponse(categoryIconUrl, successCache)
       if (!response) return cachedFallbackIconResponse(c, cacheKey, category.title, '', fallbackCache)
-      cacheResponse(c, cacheKey, response)
-      return response
+      return cacheResponse(c, cacheKey, response)
     }
 
     if (!/^https?:\/\//i.test(categoryIconUrl)) {
@@ -327,11 +289,8 @@ iconRoutes.get('/category-icon/:id', objectIconClientCache, async (c) => {
       )
     }
 
-    const response = iconBytesToResponse(outcome.icon, successCache)
-    cacheResponse(c, cacheKey, response)
-    return response
-  } catch {
-    // 与 /icon/:id 同理：合法 key 的异常响应不能回落到公开缓存策略。
-    return transientIconErrorResponse('', '', authorized ? ICON_PRIVATE_CACHE : ICON_FAILURE_CACHE)
-  }
-})
+    return cacheResponse(c, cacheKey, iconBytesToResponse(outcome.icon, successCache))
+  },
+  transientIconErrorResponse,
+  ICON_FAILURE_CACHE,
+))

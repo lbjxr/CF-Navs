@@ -15,6 +15,7 @@
     getAdminSortIds,
     getHiddenCategoryIds,
     reorderAdminSortDraft,
+    type AdminCategoryGroup,
   } from '../../lib/adminListState'
   import CategoryIcon from '../CategoryIcon.svelte'
   import { iconAccessKey } from '../../lib/iconAccessKey'
@@ -207,6 +208,68 @@
   }
 </script>
 
+{#snippet categoryCard(category: AdminCategory, rootGroup?: AdminCategoryGroup, parentTitle?: string)}
+  {@const rootId = String(category.id)}
+  <article
+    class={sortMode ? 'admin-compact-card sortable' : rootGroup ? 'admin-compact-card admin-root-category-card' : 'admin-compact-card admin-child-category-card'}
+    data-sortable-item={sortMode ? '' : undefined}
+    data-sort-id={sortMode ? category.id : undefined}
+    data-category-id={sortMode ? undefined : category.id}
+  >
+    {#if sortMode}
+      <span class="admin-drag-handle" aria-hidden="true">⋮⋮</span>
+    {:else}
+      <input type="checkbox" aria-label={`选择分类 ${category.title}`} checked={selectedIds.has(Number(category.id))} onchange={(event) => toggleCategorySelection(event, Number(category.id))} />
+      {#if rootGroup}
+        {#if rootGroup.children.length > 0}
+          <button
+            type="button"
+            class="admin-tree-toggle"
+            aria-label={`${displayedExpandedRootIds.has(rootId) ? '收起' : '展开'} ${category.title} 的子分类`}
+            aria-expanded={displayedExpandedRootIds.has(rootId)}
+            aria-controls={`admin-category-children-${rootId}`}
+            title={`${displayedExpandedRootIds.has(rootId) ? '收起' : '展开'} ${category.title} 的子分类`}
+            data-testid={`admin-category-expand-${rootId}`}
+            onclick={() => toggleCategoryGroup(rootId)}
+          >
+            <span class="admin-tree-chevron" class:open={displayedExpandedRootIds.has(rootId)} aria-hidden="true"></span>
+          </button>
+        {:else}
+          <span class="admin-tree-toggle-spacer" aria-hidden="true"></span>
+        {/if}
+      {:else}
+        <span class="admin-hierarchy-connector" aria-hidden="true">↳</span>
+      {/if}
+    {/if}
+    {#if hasCategoryIconVisual(category)}
+      <CategoryIcon category={toCategoryIconValue(category)} size={28} className="admin-icon-badge" iconAccessKey={hiddenCategoryIds.has(Number(category.id)) ? $iconAccessKey : ''} imageLoading="eager" />
+    {:else}
+      <span class="admin-icon-badge">📁</span>
+    {/if}
+    <div class="admin-compact-info">
+      <h3>{category.title}</h3>
+      {#if !sortMode && parentTitle !== undefined}<span class="admin-parent-path">{parentTitle} / {category.title}</span>{/if}
+      <span class="admin-count-badge">{getAdminCategoryBookmarkCount(category, bookmarks)} 个直属书签</span>
+      {#if !sortMode && rootGroup}<span class="admin-count-badge">{rootGroup.children.length} 个子分类</span>{/if}
+      {#if !sortMode && category.is_private}<span class="admin-private-badge">仅登录可见</span>{/if}
+    </div>
+    {#if !sortMode}
+      <div class="admin-inline-actions">
+        {#if rootGroup && rootGroup.children.length > 1}
+          <button type="button" class="admin-sm-button" onclick={() => enterSort(Number(category.id), category.title)} disabled={!isAuthenticated || selectedIds.size > 0}>
+            子分类排序
+          </button>
+        {/if}
+        <button type="button" class="admin-sm-button" onclick={(event) => onEditCategory?.(category, event.currentTarget)} disabled={!isAuthenticated}>编辑</button>
+        <button type="button" class="admin-sm-button" onclick={() => onOpenCreateBookmark?.(category.id)} disabled={!isAuthenticated}>加书签</button>
+        <button type="button" class="admin-sm-button danger" onclick={() => onDeleteCategory?.(category)} disabled={!isAuthenticated || deletingCategoryId === category.id}>
+          {#if deletingCategoryId === category.id}删除中...{:else}删除{/if}
+        </button>
+      </div>
+    {/if}
+  </article>
+{/snippet}
+
 <div class="admin-list-view">
   <section class="admin-status-panel">
     <div class="admin-status-item">
@@ -284,90 +347,17 @@
         >
           {#if sortMode}
             {#each displayCategories as category (category.id)}
-              <article class="admin-compact-card sortable" data-sortable-item data-sort-id={category.id}>
-                <span class="admin-drag-handle" aria-hidden="true">⋮⋮</span>
-                {#if hasCategoryIconVisual(category)}
-                  <CategoryIcon category={toCategoryIconValue(category)} size={28} className="admin-icon-badge" iconAccessKey={hiddenCategoryIds.has(Number(category.id)) ? $iconAccessKey : ''} imageLoading="eager" />
-                {:else}
-                  <span class="admin-icon-badge">📁</span>
-                {/if}
-                <div class="admin-compact-info">
-                  <h3>{category.title}</h3>
-                  <span class="admin-count-badge">{getAdminCategoryBookmarkCount(category, bookmarks)} 个直属书签</span>
-                </div>
-              </article>
+              {@render categoryCard(category)}
             {/each}
           {:else}
             {#each pagedGroups as group (group.root.id)}
               {@const rootId = String(group.root.id)}
-              <article class="admin-compact-card admin-root-category-card" data-category-id={group.root.id}>
-                <input type="checkbox" aria-label={`选择分类 ${group.root.title}`} checked={selectedIds.has(Number(group.root.id))} onchange={(event) => toggleCategorySelection(event, Number(group.root.id))} />
-                {#if group.children.length > 0}
-                  <button
-                    type="button"
-                    class="admin-tree-toggle"
-                    aria-label={`${displayedExpandedRootIds.has(rootId) ? '收起' : '展开'} ${group.root.title} 的子分类`}
-                    aria-expanded={displayedExpandedRootIds.has(rootId)}
-                    aria-controls={`admin-category-children-${rootId}`}
-                    title={`${displayedExpandedRootIds.has(rootId) ? '收起' : '展开'} ${group.root.title} 的子分类`}
-                    data-testid={`admin-category-expand-${rootId}`}
-                    onclick={() => toggleCategoryGroup(rootId)}
-                  >
-                    <span class="admin-tree-chevron" class:open={displayedExpandedRootIds.has(rootId)} aria-hidden="true"></span>
-                  </button>
-                {:else}
-                  <span class="admin-tree-toggle-spacer" aria-hidden="true"></span>
-                {/if}
-                {#if hasCategoryIconVisual(group.root)}
-                  <CategoryIcon category={toCategoryIconValue(group.root)} size={28} className="admin-icon-badge" iconAccessKey={hiddenCategoryIds.has(Number(group.root.id)) ? $iconAccessKey : ''} imageLoading="eager" />
-                {:else}
-                  <span class="admin-icon-badge">📁</span>
-                {/if}
-                <div class="admin-compact-info">
-                  <h3>{group.root.title}</h3>
-                  <span class="admin-count-badge">{getAdminCategoryBookmarkCount(group.root, bookmarks)} 个直属书签</span>
-                  <span class="admin-count-badge">{group.children.length} 个子分类</span>
-                  {#if group.root.is_private}<span class="admin-private-badge">仅登录可见</span>{/if}
-                </div>
-                <div class="admin-inline-actions">
-                  {#if group.children.length > 1}
-                    <button type="button" class="admin-sm-button" onclick={() => enterSort(Number(group.root.id), group.root.title)} disabled={!isAuthenticated || selectedIds.size > 0}>
-                      子分类排序
-                    </button>
-                  {/if}
-                  <button type="button" class="admin-sm-button" onclick={(event) => onEditCategory?.(group.root, event.currentTarget)} disabled={!isAuthenticated}>编辑</button>
-                  <button type="button" class="admin-sm-button" onclick={() => onOpenCreateBookmark?.(group.root.id)} disabled={!isAuthenticated}>加书签</button>
-                  <button type="button" class="admin-sm-button danger" onclick={() => onDeleteCategory?.(group.root)} disabled={!isAuthenticated || deletingCategoryId === group.root.id}>
-                    {#if deletingCategoryId === group.root.id}删除中...{:else}删除{/if}
-                  </button>
-                </div>
-              </article>
+              {@render categoryCard(group.root, group)}
 
               {#if displayedExpandedRootIds.has(rootId)}
                 <div class="admin-child-category-list" id={`admin-category-children-${rootId}`}>
                   {#each group.children as category (category.id)}
-                    <article class="admin-compact-card admin-child-category-card" data-category-id={category.id}>
-                      <input type="checkbox" aria-label={`选择分类 ${category.title}`} checked={selectedIds.has(Number(category.id))} onchange={(event) => toggleCategorySelection(event, Number(category.id))} />
-                      <span class="admin-hierarchy-connector" aria-hidden="true">↳</span>
-                      {#if hasCategoryIconVisual(category)}
-                        <CategoryIcon category={toCategoryIconValue(category)} size={28} className="admin-icon-badge" iconAccessKey={hiddenCategoryIds.has(Number(category.id)) ? $iconAccessKey : ''} imageLoading="eager" />
-                      {:else}
-                        <span class="admin-icon-badge">📁</span>
-                      {/if}
-                      <div class="admin-compact-info">
-                        <h3>{category.title}</h3>
-                        <span class="admin-parent-path">{group.root.title} / {category.title}</span>
-                        <span class="admin-count-badge">{getAdminCategoryBookmarkCount(category, bookmarks)} 个直属书签</span>
-                        {#if category.is_private}<span class="admin-private-badge">仅登录可见</span>{/if}
-                      </div>
-                      <div class="admin-inline-actions">
-                        <button type="button" class="admin-sm-button" onclick={(event) => onEditCategory?.(category, event.currentTarget)} disabled={!isAuthenticated}>编辑</button>
-                        <button type="button" class="admin-sm-button" onclick={() => onOpenCreateBookmark?.(category.id)} disabled={!isAuthenticated}>加书签</button>
-                        <button type="button" class="admin-sm-button danger" onclick={() => onDeleteCategory?.(category)} disabled={!isAuthenticated || deletingCategoryId === category.id}>
-                          {#if deletingCategoryId === category.id}删除中...{:else}删除{/if}
-                        </button>
-                      </div>
-                    </article>
+                    {@render categoryCard(category, undefined, group.root.title)}
                   {/each}
                 </div>
               {/if}

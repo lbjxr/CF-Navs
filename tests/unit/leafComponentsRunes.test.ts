@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { parse } from 'svelte/compiler'
 
 // 代码审查三轮第 20 项（APP_SPLIT_PLAN 第 8c 步）：14 个层级 0 纯展示组件改为 runes 模式的源码护栏。
 // 行为等价由 tests/unit/leafComponentsBehavior.test.ts（迁移前写成、迁移时未改）及 appSplash /
@@ -69,7 +70,7 @@ describe('level-0 presentational and stateful components in runes mode', () => {
     expect(read('src/components/SearchBox.svelte')).toContain("query = $bindable('')")
     expect(read('src/components/BackupPanel.svelte')).toContain("importSource = $bindable('cf-navs')")
     expect(read('src/components/HomeHeroSearch.svelte')).toMatch(/<SearchBox[^>]*\bbind:query\b/)
-    expect(read('src/components/admin/AdminTabContent.svelte')).toMatch(/<BackupPanel[^>]*\bbind:importSource\b/)
+    expect(read('src/views/Admin.svelte')).toMatch(/<BackupPanel[^>]*\bbind:importSource\b/)
     expect(read('src/components/BookmarkContextMenu.svelte')).toMatch(/<CategoryTreeSelect[^>]*\bbind:value=\{moveCategoryId\}/)
   })
 
@@ -114,19 +115,33 @@ describe('level-0 presentational and stateful components in runes mode', () => {
       'src/components/settings/SearchEngineSettingsSection.svelte',
       'src/components/settings/ThemeBackgroundCard.svelte',
     ]
-    // 开始标签：属性表达式里可能有 `=>` 与两层花括号
-    const tag = /<(InputGroup|Slider|Switch|ColorAlphaInput|GradientPresetSelector)\b(?:[^>{]|\{(?:[^{}]|\{[^{}]*\})*\})*>/g
-    let tags = 0
+    const components = ['InputGroup', 'Slider', 'Switch', 'ColorAlphaInput', 'GradientPresetSelector']
+    const observed = new Set<string>()
     for (const path of parents) {
       const source = readFileSync(path, 'utf8')
-      for (const match of source.matchAll(tag)) {
-        tags += 1
-        expect(match[0], `${path}: ${match[1]}`).not.toMatch(/\son:[a-z]+=/)
-        expect(match[0], `${path}: ${match[1]}`).not.toContain('event.detail')
+      let callSites = 0
+      function inspect(value: unknown): void {
+        if (!value || typeof value !== 'object') return
+        if (Array.isArray(value)) {
+          value.forEach(inspect)
+          return
+        }
+        const node = value as Record<string, unknown>
+        if (node.type === 'Component' && typeof node.name === 'string' && components.includes(node.name)) {
+          callSites += 1
+          observed.add(node.name)
+          const component = source.slice(Number(node.start), Number(node.end))
+          expect(component, `${path}: ${node.name}`).not.toMatch(/\son:[a-z]+=/)
+          expect(component, `${path}: ${node.name}`).not.toContain('event.detail')
+        }
+        Object.values(node).forEach(inspect)
       }
+      // 检查实际组件节点；共享 each/snippet 可以减少源码标签数，运行时控制项仍由 DOM 测试核对。
+      inspect(parse(source, { modern: true }).fragment)
+      expect(callSites, path).toBeGreaterThan(0)
       // legacy 父组件的 slot="suffix" 不会传到 runes 子组件的 suffix snippet，必须写成 {#snippet suffix()}
       expect(source, path).not.toMatch(/slot="suffix"/)
     }
-    expect(tags).toBe(39)
+    expect([...observed].sort()).toEqual(components.sort())
   })
 })

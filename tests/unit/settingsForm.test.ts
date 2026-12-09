@@ -286,6 +286,11 @@ describe('settings form model', () => {
     expect(emptySettingsForm.navigation.position).toBe('left')
   })
 
+  it('keeps unrelated fields outside cloned settings drafts', () => {
+    const source = { ...emptySettingsForm, unrelated: 'not a settings field' }
+    expect(cloneSettingsForm(source)).not.toHaveProperty('unrelated')
+  })
+
   it('falls back to custom for unknown preset ids', () => {
     expect(normalizeBackgroundPresetId('unknown')).toBe('custom')
   })

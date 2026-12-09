@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 第 8d 步测试替身：以 legacy 父组件的方式 `bind:importSource`（与 admin/AdminTabContent 一致）。
+  // 第 8d 步测试替身：以 legacy 父组件的方式 `bind:importSource`（与 Admin 一致）。
   import BackupPanel from '../../../src/components/BackupPanel.svelte'
   import type { ImportSource } from '../../../src/lib/importData'
 

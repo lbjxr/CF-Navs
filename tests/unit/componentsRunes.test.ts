@@ -164,10 +164,9 @@ const LEVEL2_8I = [
   'BookmarkEditModal',
   'CategoryEditModal',
   'SearchSpotlight',
-  'admin/AdminTabContent',
   'settings/ThemeBackgroundCard',
   'Toast',
-].map((name) => `src/components/${name}.svelte`)
+].map((name) => `src/components/${name}.svelte`).concat('src/views/Admin.svelte')
 
 describe('8i: level-2 components and Toast in runes mode', () => {
   it.each(LEVEL2_8I)('%s opts into runes and drops the legacy syntax', expectRunes)
@@ -183,13 +182,14 @@ describe('8i: level-2 components and Toast in runes mode', () => {
     expect(tag).not.toMatch(/\son:(change|upload)/)
   })
 
-  it('keeps bound fields deeply reactive and only AdminTabContent.importSource bindable', () => {
+  it('keeps bound fields deeply reactive and Admin owns the source bound to BackupPanel', () => {
     expect(read('src/components/BookmarkEditModal.svelte')).toContain('let form: BookmarkFormValue = $state({ ...emptyBookmarkForm })')
     expect(read('src/components/CategoryEditModal.svelte')).toContain('let form: CategoryFormValue = $state({ ...emptyForm })')
     expect(read('src/components/settings/ThemeBackgroundCard.svelte')).toContain('let background: BackgroundSetting = $state(untrack(() => backgroundProp))')
-    expect(read('src/components/admin/AdminTabContent.svelte')).toContain("importSource = $bindable('cf-navs')")
-    expect(read('src/views/Admin.svelte')).toContain('bind:importSource')
-    for (const path of LEVEL2_8I.filter((item) => !item.includes('AdminTabContent'))) {
+    expect(read('src/views/Admin.svelte')).toContain("let importSource: ImportSource = $state('cf-navs')")
+    expect(read('src/views/Admin.svelte')).toMatch(/<BackupPanel[^>]*\bbind:importSource\b/)
+    expect(read('src/components/BackupPanel.svelte')).toContain("importSource = $bindable('cf-navs')")
+    for (const path of LEVEL2_8I) {
       expect(read(path), path).not.toContain('$bindable')
     }
   })

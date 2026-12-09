@@ -1,7 +1,6 @@
 <svelte:options runes />
 
 <script lang="ts">
-  import { tick } from 'svelte'
   import {
     CARD_ICON_SIZE_LIMITS,
     CARD_SIZE_LIMITS,
@@ -9,21 +8,15 @@
   import type { BackgroundSetting } from '../../../shared/types'
   import {
     applyCustomThemeBackground,
-    cloneSettingsForm,
     normalizeSettingsForm,
-    type SettingsFormModel,
   } from '../../lib/settingsForm'
+  import { createSettingsFormSync, type SettingsSectionProps as Props } from './settingsSection'
   import ColorAlphaInput from '../ColorAlphaInput.svelte'
   import ThemeBackgroundCard from './ThemeBackgroundCard.svelte'
   import CategoryDisplaySettingsSection from './CategoryDisplaySettingsSection.svelte'
   import InputGroup from '../ui/InputGroup.svelte'
   import Slider from '../ui/Slider.svelte'
   import Tooltip from '../ui/Tooltip.svelte'
-
-  interface Props {
-    form: SettingsFormModel
-    saving?: boolean
-  }
 
   // SettingsPanel 以 `bind:form` 传入；本分区与子分区（CategoryDisplay）写回整份 form。
   let { form = $bindable(), saving = false }: Props = $props()
@@ -38,10 +31,7 @@
   const activeBackground = $derived(activeTheme === 'light' ? form.backgrounds.light : form.backgrounds.dark)
   const activeBackgroundValid = $derived(activeTheme === 'light' ? lightBackgroundValid : darkBackgroundValid)
 
-  async function syncForm(): Promise<void> {
-    await tick()
-    form = cloneSettingsForm(form)
-  }
+  const syncForm = createSettingsFormSync(() => form, (next) => { form = next })
 
   function updateThemeBackground(theme: 'light' | 'dark', background: BackgroundSetting): void {
     form = applyCustomThemeBackground(form, theme, background)

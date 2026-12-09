@@ -49,13 +49,8 @@ function normalizeIconifyParam(value: string): string {
 }
 
 function normalizeIconifyPair(prefix: string, name: string): string | null {
-  const normalizedPrefix = prefix.trim().toLowerCase()
-  const normalizedName = name.trim().toLowerCase().replace(/\.svg$/i, '')
-  if (!/^[a-z0-9-]+$/.test(normalizedPrefix) || !/^[a-z0-9-]+$/.test(normalizedName)) {
-    return null
-  }
-
-  return `https://api.iconify.design/${encodeURIComponent(normalizedPrefix)}/${encodeURIComponent(normalizedName)}.svg`
+  const normalized = normalizeIconifyNamePair(prefix, name)
+  return normalized ? `https://api.iconify.design/${normalized.replace(':', '/')}.svg` : null
 }
 
 export function normalizeIconifyNamePair(prefix: string, name: string): string | null {

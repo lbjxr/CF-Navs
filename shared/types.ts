@@ -148,39 +148,9 @@ export interface NavigationSetting {
 export type CardStyle = 'info' | 'icon' // info=详情风格, icon=极简风格
 
 // 全部设置的强类型视图（后端按 key 存 JSON，这里是聚合形态）
-export interface Settings {
-  site_title: string
-  site_title_color: string
-  site_title_font_size: number
+export interface Settings extends PublicSettings {
   public_mode: boolean
   browser_sync_enabled: boolean
-  theme: ThemeMode
-  background_preset_id: BackgroundPresetId
-  custom_accent_color: string
-  custom_dark_accent_color: string
-  background: BackgroundSetting // 兼容旧版本：新逻辑优先使用 backgrounds
-  backgrounds: ThemeBackgroundSettings
-  custom_css: string
-  custom_js: string
-  image_host_url: string
-  search_engine: SearchEngineSetting
-  card_size: CardSizeSetting
-  card_style: CardStyle // 新增：卡片风格
-  card_icon_size: number // 新增：图标尺寸 (px)
-  category_display: CategoryDisplaySetting
-  card_show_description: boolean // 新增：是否显示描述（详情风格）
-  card_description_mode: DescriptionDisplayMode
-  card_background_color: string // 卡片背景颜色，例如 '#ffffff'
-  card_background_opacity: number // 卡片背景不透明度 0-1
-  card_icon_show_title: boolean // 极简风格是否显示标题
-  card_text_color: string // 卡片标题/描述文字颜色
-  search_box_show: boolean
-  search_engine_selector_show: boolean
-  content_layout: ContentLayoutSetting
-  navigation: NavigationSetting
-  footer_html: string
-  most_visited_count: number
-  site_title_show: boolean
 }
 
 // ========== API 统一响应包络 ==========
