@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { resolve as resolvePath } from 'node:path'
+import { collectFirstScreenAssets } from './scripts/lib/bundleBudget.mjs'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { defineConfig, type Plugin } from 'vite'
 
@@ -17,8 +18,25 @@ function versionServiceWorkerCache(): Plugin {
       writeFileSync(headersPath, readFileSync(resolvePath('public', '_headers'), 'utf8').trimEnd() + '\n\n' + buildStaticHtmlHeaderRules() + '\n')
       const serviceWorkerPath = resolvePath(outputDir, 'sw.js')
       const source = readFileSync(serviceWorkerPath, 'utf8')
+      const html = readFileSync(resolvePath(outputDir, 'index.html'))
+      const { js, css } = collectFirstScreenAssets(html.toString('utf8'))
+      if (!js.length || !css.length || [...js, ...css].some((url) => !/^\/assets\/[\w.-]+\.(js|css)$/.test(url))) {
+        throw new Error('Service worker requires same-origin built entry scripts and stylesheets')
+      }
+      const assets = readdirSync(resolvePath(outputDir, 'assets')).sort()
+        .filter((file) => /\.(js|css)$/.test(file))
+        .map((file) => `/assets/${file}`)
+      // Keep a complete generation, including chunks an old page has not opened.
+      // The SW archive has the same 50-file bound; never silently truncate it.
+      if (assets.length > 50 || [...js, ...css].some((url) => !assets.includes(url))) {
+        throw new Error('Service worker build asset manifest exceeds its archive limit or misses an entry')
+      }
+      const shell = {
+        sha256: createHash('sha256').update(html).digest('hex'),
+        assets,
+      }
       const fingerprint = createHash('sha256')
-        .update(readFileSync(resolvePath(outputDir, 'index.html')))
+        .update(html)
         .update(source)
         .update(readFileSync(headersPath))
 
@@ -31,8 +49,9 @@ function versionServiceWorkerCache(): Plugin {
         /const CACHE = 'cf-navs-v[^']+'/,
         `const CACHE = 'cf-navs-v${buildId}'`,
       )
-      if (versioned === source) throw new Error('service worker cache marker is missing')
-      writeFileSync(serviceWorkerPath, versioned)
+      const withShell = versioned.replace('const BUILD_SHELL = null', `const BUILD_SHELL = ${JSON.stringify(shell)}`)
+      if (versioned === source || withShell === versioned) throw new Error('service worker build marker is missing')
+      writeFileSync(serviceWorkerPath, withShell)
     },
   }
 }

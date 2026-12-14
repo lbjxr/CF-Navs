@@ -8,10 +8,7 @@ const PRECACHE_LIMIT = 50
 
 export type PrecacheMessage = { type: 'precache-assets'; urls: string[] }
 
-// 从本次文档实际加载过的资源里挑出构建产物。
-//
-// 为什么不用写死的清单：/assets/* 文件名带 hash，每次构建都变，写死会立刻失效，
-// 而生成清单要引入构建插件。读 performance 条目既准确又零构建成本。
+// 为首访期间用到的额外构建资源补缓存。构建 JS/CSS 由 Worker 从清单完整预缓存。
 export function collectPrecacheAssetUrls(
   timeline: Pick<Performance, 'getEntriesByType'>,
   origin = typeof location === 'undefined' ? '' : location.origin,
@@ -52,7 +49,7 @@ type ServiceWorkerContainerLike = {
 
 // 单独暴露、供页面在模块加载时同步调用。
 //
-// SW 的 shell-updated 消息在导航后台重校验完成时发出，可能早于 window load。
+// SW 在新版外壳可以从缓存读取时发出 shell-updated，可能早于 window load。
 // 把监听绑定拖到 registerServiceWorker（跑在 load 里）就会漏掉这条消息，提示不弹。
 // 分离后监听在脚本求值阶段就挂上，赢下大部分竞态窗口。
 export function listenForShellUpdate(
@@ -79,9 +76,7 @@ export async function registerServiceWorker(
   const message = createPrecacheMessage(getAssetUrls())
   if (!message) return
 
-  // 首次访问时 controller 还是 null（SW 尚未接管），此时用 registration.active。
-  // 正是这一次最需要预热：SW 拦不到当次的 JS/CSS 请求，不主动送清单的话
-  // Cache Storage 里一个构建产物都不会有。
+  // 首次访问未被接管期间，尝试将额外分块交给已激活的 Worker。
   const target = container.controller ?? registration.active ?? null
   target?.postMessage(message)
 }
