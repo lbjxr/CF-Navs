@@ -1,6 +1,6 @@
 {
   "name": "cf-navs",
-  "version": "0.9.10",
+  "version": "0.9.11",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -12,6 +12,7 @@
     "build": "vite build",
     "build:icon-compat": "vite build --mode icon-compat",
     "check:bundle": "node scripts/check-bundle-size.mjs",
+    "check:source": "node scripts/check-source-size.mjs",
     "type-check": "tsc --noEmit && svelte-check --tsconfig ./tsconfig.json && npm run type-check:tests",
     "type-check:tests": "tsc --noEmit -p tsconfig.tests.json",
     "lint": "eslint . --max-warnings 0",
@@ -69,8 +70,8 @@
     "ws": "^8.21.0"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.5",
-    "hono": "^4.13.5",
+    "@hono/node-server": "^2.1.6",
+    "hono": "^4.13.16",
     "sortablejs": "^1.15.3"
   }
 }

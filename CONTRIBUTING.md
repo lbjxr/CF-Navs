@@ -54,7 +54,7 @@
 
 | 级别 | 内容 | 命令 | 前置条件 |
 | --- | --- | --- | --- |
-| **L0** 静态 | lint、类型、单元测试、构建、空白字符 | `npm run lint`、`npm run type-check`、`npm test`、`npm run build`、`git diff --check` | 无。CI 已覆盖前四项 |
+| **L0** 静态 | lint、类型、单元测试、构建、源码体量、空白字符 | `npm run lint`、`npm run type-check`、`npm test`、`npm run build`、`npm run check:source`、`git diff --check` | 无。CI 已覆盖前五项 |
 | **L1** API 端到端 | 鉴权、CRUD、排序、设置、导入导出、登出失效 | `npm run smoke` | 需先 `npm run build`（`ASSETS` 绑定要 `./dist`）。脚本自己起隔离实例、造临时 D1 与一次性凭据并拆除，**CI 已覆盖** |
 | **L2** 浏览器 | 渲染、交互、后台流程 | `npm run regression:chrome`；组件测试随 `npm test` 一起跑 | 回归套件需可达目标地址与管理员凭据；组件测试无前置 |
 | **L3** 真机 / 部署后 | 首访/二访、Service Worker 与预缓存、离线、匿名边界、弹窗尺寸、登出撤销、三档截图 | `npm run accept:prod` + `npm run perf:audit` | 需已部署实例。脚本**只读**，不产生任何服务端写入，可无条件对生产跑 |
@@ -72,6 +72,7 @@
 
 补充纪律：
 
+- `source-budget.json` 约束六个产品目录的物理行、非空行和 UTF-8 字节（含 JSON）；有意增加预算时，须在同一提交的变更记录说明原因，统计口径以 `scripts/check-source-size.mjs` 为准。
 - 要测行为**先抽纯函数**再单测。组件的 DOM 行为（焦点、ARIA、键盘、禁用联动）用 `@testing-library/svelte` + jsdom 写组件测试，文件首行加 `// @vitest-environment jsdom`，不改全局测试环境。
 - 计算样式、`dvh` 与安全区、虚拟键盘、剪贴板用户手势、iOS 输入放大 **jsdom 证明不了**。计算样式与视口数值现在由 L3 的 CDP 脚本覆盖；真机独有的那几项进 L4。不要用源码文本断言假装覆盖了它们。
 - 源码文本断言（`readFileSync` + `toContain`）只用于"接线是否存在"，不用于证明行为。

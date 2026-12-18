@@ -6,17 +6,11 @@
     cloneSettingsForm,
     getActiveGradientPresetId,
     markBackgroundPresetCustom,
-    type SettingsFormModel,
   } from '../../lib/settingsForm'
   import type { ThemeGradientPreset } from '../../lib/themePresets'
+  import type { SettingsSectionProps as Props } from './settingsSection'
   import ColorAlphaInput from '../ColorAlphaInput.svelte'
   import GradientPresetSelector from './GradientPresetSelector.svelte'
-
-  interface Props {
-    /** SettingsPanel 以 `bind:form` 传入；写回字段或整体替换都经 bindable setter 通知父组件。 */
-    form: SettingsFormModel
-    saving?: boolean
-  }
 
   let { form = $bindable(), saving = false }: Props = $props()
 

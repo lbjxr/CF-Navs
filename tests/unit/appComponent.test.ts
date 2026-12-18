@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, render } from '@testing-library/svelte'
+import { cleanup, fireEvent, render } from '@testing-library/svelte'
 import { flushSync, tick } from 'svelte'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { Bookmark, Category, LoginResp, PublicBookmark, PublicData, Settings, SiteConfig } from '../../shared/types'
 import { toPublicSettings } from '../../shared/settings'
+import { ApiError } from '../../src/lib/api'
+import { ErrCode } from '../../shared/types'
 import { mounted, probeLog, probes, resetProbes } from '../helpers/appProbe/registry'
 
 // 代码审查三轮第 18 项（APP_SPLIT_PLAN 第 8a 步）：在 runes 迁移（第 8b 步）之前，把 App.svelte 的
@@ -459,7 +461,6 @@ describe('App boot splash and view switching', () => {
     expect(admin.isAuthenticated).toBe(false)
     for (const [prop, fn] of [
       ['onOpenLogin', h.auth.ctrl.openLogin], ['onLogout', h.auth.ctrl.logout], ['onSelectTab', h.auth.ctrl.selectAdminTab],
-      ['onOpenCreateCategory', h.category.ctrl.openCreate], ['onEditCategory', h.category.ctrl.openEdit],
       ['onDeleteCategory', h.category.ctrl.remove], ['onBatchDeleteCategories', h.category.ctrl.batchRemove],
       ['onCloseCategoryModal', h.category.ctrl.close], ['onSubmitCategory', h.category.ctrl.submit],
       ['onSortCategories', h.category.ctrl.sort], ['onOpenCreateBookmark', h.bookmark.ctrl.openCreate],
@@ -469,6 +470,22 @@ describe('App boot splash and view switching', () => {
       ['onChangePassword', h.settings.ctrl.changePassword], ['onExportData', h.settings.ctrl.exportData],
       ['onImportData', h.settings.ctrl.importData],
     ] as const) expect(admin[prop], prop).toBe(fn)
+
+    const categoryTrigger = document.createElement('button')
+    document.body.appendChild(categoryTrigger)
+    ;(admin.onOpenCreateCategory as (trigger?: HTMLElement) => void)(categoryTrigger)
+    flushSync()
+    expect(h.category.ctrl.openCreate).toHaveBeenCalledOnce()
+    expect(admin.categoryModalReturnFocus).toBe(categoryTrigger)
+
+    const editTrigger = document.createElement('button')
+    document.body.appendChild(editTrigger)
+    ;(admin.onEditCategory as (category: typeof categoryA, trigger?: HTMLElement) => void)(categoryA, editTrigger)
+    flushSync()
+    expect(h.category.ctrl.openEdit).toHaveBeenCalledExactlyOnceWith(categoryA)
+    expect(mounted('Admin')!.props.categoryModalReturnFocus).toBe(editTrigger)
+    categoryTrigger.remove()
+    editTrigger.remove()
 
     // 控制器 onChange → Admin props
     const active = { title: 'Edit me' }
@@ -638,6 +655,52 @@ describe('App boot splash and view switching', () => {
     expect(document.querySelector('[data-testid="bookmark-edit-read-state"]')).toBeNull()
     expect(mounted('BookmarkEditModal')!.props.open).toBe(true)
     expect(mounted('BookmarkEditModal')!.props.value).toBe(active)
+  })
+})
+
+describe('App public load failure retry', () => {
+  it('renders a retryable 503 without login, and a clicked retry survives focus refresh until recovery', async () => {
+    await mountApp()
+    const unavailable = new ApiError('服务暂时不可用', { status: 503, code: ErrCode.SERVER_ERROR })
+    h.data.callbacks.onRootError('服务暂时不可用', unavailable)
+    pushBoot({ booting: false })
+    await settle()
+
+    expect(document.querySelector('.public-data-error')).not.toBeNull()
+    expect(document.querySelector('.public-data-retry')?.textContent).toContain('重新加载')
+    expect(mounted('LoginModal')?.props.open ?? false).toBe(false)
+    expect(h.boot.ctrl.recordDataError).toHaveBeenCalledWith(unavailable)
+
+    let resolveResponse!: () => void
+    const response = new Promise<void>((resolve) => { resolveResponse = resolve })
+    h.data.fns.refreshPublicData.mockImplementation(async (progressive: unknown) => {
+      expect(progressive).toBe(true)
+      await response
+      configStore.setData({ site_title: 'Recovered', public_mode: true })
+      publicStore.setData(makePublicData())
+    })
+    h.boot.ctrl.initializeApp.mockImplementation(async () => {
+      h.boot.deps.setRootError('')
+      pushBoot({ booting: true })
+      await h.data.fns.refreshPublicData(true)
+      h.boot.deps.setCurrentView('home')
+      pushBoot({ booting: false })
+    })
+
+    await fireEvent.click(document.querySelector('.public-data-retry') as HTMLButtonElement)
+    expect(h.boot.ctrl.initializeApp).toHaveBeenCalledTimes(1)
+    expect(text()).toContain('正在加载项目数据...')
+    expect(document.querySelector('.public-data-error')).toBeNull()
+
+    await h.focus.cb?.()
+    expect(h.data.fns.refreshVisibleData).not.toHaveBeenCalled()
+    expect(h.data.fns.refreshPublicData).toHaveBeenCalledExactlyOnceWith(true)
+
+    resolveResponse()
+    await settle()
+    expect(mounted('Home')).not.toBeNull()
+    expect(document.querySelector('.public-data-error')).toBeNull()
+    expect(mounted('LoginModal')?.props.open ?? false).toBe(false)
   })
 })
 
@@ -980,7 +1043,7 @@ describe('App global keydown, spotlight and bookmark view', () => {
     expect(h.bookmark.ctrl.openCreate).toHaveBeenCalledExactlyOnceWith(undefined, 'https://new.example/Case')
   })
 
-  it('opens Spotlight with Ctrl+K and "/" on a visible home, closes with Esc and Ctrl+K', async () => {
+  it('opens Spotlight with Ctrl+K and "/" on a visible home, closes through its callback and Ctrl+K', async () => {
     await mountApp({ reveal: true, config: { site_title: 'Cfg', public_mode: true }, publicData: makePublicData() })
     const open = keydown({ key: 'k', ctrlKey: true })
     expect(open.defaultPrevented).toBe(true)
@@ -991,7 +1054,9 @@ describe('App global keydown, spotlight and bookmark view', () => {
     expect(spotlight.categories).toMatchObject([{ id: 1 }])
 
     const esc = keydown({ key: 'Escape' })
-    expect(esc.defaultPrevented).toBe(true)
+    // Native <dialog> owns Escape and emits `cancel`; App leaves that key unhandled.
+    expect(esc.defaultPrevented).toBe(false)
+    ;(spotlight.onClose as () => void)()
     flushSync()
     expect(spotlight.open).toBe(false)
 
@@ -1059,21 +1124,27 @@ describe('App global keydown, spotlight and bookmark view', () => {
 
   it('opens the bookmark link view from Spotlight and blocks Spotlight while it is open', async () => {
     await mountApp({ reveal: true, config: { site_title: 'Cfg', public_mode: true }, publicData: makePublicData() })
-    keydown({ key: 'k', ctrlKey: true })
+    const trigger = document.createElement('button')
+    document.body.appendChild(trigger)
+    trigger.focus()
+    await (mounted('Home')!.props.onOpenSearch as () => Promise<void>)()
     await settle()
     const spotlight = mounted('SearchSpotlight')!.props
+    expect(spotlight.returnFocusTo).toBe(trigger)
     ;(spotlight.onClose as () => void)()
-    ;(spotlight.onViewBookmark as (b: PublicBookmark) => void)(publicBookmark)
+    ;(spotlight.onViewBookmark as (b: PublicBookmark, target?: HTMLElement | null) => void)(publicBookmark, spotlight.returnFocusTo as HTMLElement)
     flushSync()
     const view = mounted('BookmarkLinkModal')!.props
     expect(view.title).toBe('GitHub')
     expect(view.url).toBe('https://github.com')
+    expect(view.returnFocusTo).toBe(trigger)
     keydown({ key: 'k', ctrlKey: true })
     await settle()
     expect(spotlight.open).toBe(false)
     ;(view.onClose as () => void)()
     flushSync()
     expect(mounted('BookmarkLinkModal')).toBeNull()
+    trigger.remove()
   })
 })
 
@@ -1181,6 +1252,9 @@ describe('App mount / destroy lifecycle', () => {
     const result = await mountApp({ publicData: makePublicData() })
     expect(h.boot.ctrl.start).toHaveBeenCalledTimes(1)
     expect(h.focus.installs).toBe(1)
+    h.focus.cb!()
+    expect(h.data.fns.refreshVisibleData).not.toHaveBeenCalled()
+    pushBoot({ booting: false })
     h.focus.cb!()
     expect(h.data.fns.refreshVisibleData).toHaveBeenCalledTimes(1)
     result.unmount()

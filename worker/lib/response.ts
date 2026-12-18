@@ -10,3 +10,8 @@ export function ok<T>(data: T, msg = 'ok'): ApiResponse<T> {
 export function fail(code: number, msg: string): ApiResponse<null> {
   return { code, msg, data: null }
 }
+
+export function noStore(response: Response): Response {
+  response.headers.set('Cache-Control', 'no-store')
+  return response
+}

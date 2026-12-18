@@ -208,6 +208,33 @@
   })
 </script>
 
+{#snippet categoryOption(item: CategoryTreeOption, parentId: string | number | null)}
+  {@const isRoot = parentId === null}
+  <button
+    type="button"
+    class="tree-option"
+    class:tree-root-option={isRoot}
+    class:tree-child-option={!isRoot}
+    class:selected={String(value) === String(item.id)}
+    class:has-notice={!!item.notice}
+    title={item.title}
+    data-tree-root-id={isRoot ? item.id : undefined}
+    data-tree-parent-id={isRoot ? undefined : parentId}
+    role="treeitem"
+    aria-level={isRoot ? 1 : 2}
+    aria-expanded={isRoot && item.children.length > 0 ? expandedRootIds.has(String(item.id)) : undefined}
+    aria-selected={String(value) === String(item.id)}
+    aria-describedby={item.notice ? `category-tree-notice-${item.id}` : undefined}
+    onclick={() => selectValue(item.id)}
+  >
+    <span class:tree-folder-mark={isRoot} class:tree-branch-mark={!isRoot} aria-hidden="true"></span>
+    <span class="tree-option-label">{item.title}</span>
+    {#if item.notice}
+      <span class="tree-option-notice" id={`category-tree-notice-${item.id}`}>{item.notice}</span>
+    {/if}
+  </button>
+{/snippet}
+
 <div class="category-tree-select" class:compact class:inline-menu={inlineMenu} bind:this={root}>
   <button
     type="button"
@@ -265,50 +292,13 @@
             {:else}
               <span class="tree-expand-spacer" aria-hidden="true"></span>
             {/if}
-            <button
-              type="button"
-              class="tree-option tree-root-option"
-              class:selected={String(value) === String(item.id)}
-              class:has-notice={!!item.notice}
-              title={item.title}
-              data-tree-root-id={item.id}
-              role="treeitem"
-              aria-level="1"
-              aria-expanded={item.children.length > 0 ? expandedRootIds.has(String(item.id)) : undefined}
-              aria-selected={String(value) === String(item.id)}
-              aria-describedby={item.notice ? `category-tree-notice-${item.id}` : undefined}
-              onclick={() => selectValue(item.id)}
-            >
-              <span class="tree-folder-mark" aria-hidden="true"></span>
-              <span class="tree-option-label">{item.title}</span>
-              {#if item.notice}
-                <span class="tree-option-notice" id={`category-tree-notice-${item.id}`}>{item.notice}</span>
-              {/if}
-            </button>
+            {@render categoryOption(item, null)}
           </div>
 
           {#if item.children.length > 0 && expandedRootIds.has(String(item.id))}
             <div class="tree-children" id={`category-tree-children-${item.id}`} role="group">
               {#each item.children as child (child.id)}
-                <button
-                  type="button"
-                  class="tree-option tree-child-option"
-                  class:selected={String(value) === String(child.id)}
-                  class:has-notice={!!child.notice}
-                  title={child.title}
-                  data-tree-parent-id={item.id}
-                  role="treeitem"
-                  aria-level="2"
-                  aria-selected={String(value) === String(child.id)}
-                  aria-describedby={child.notice ? `category-tree-notice-${child.id}` : undefined}
-                  onclick={() => selectValue(child.id)}
-                >
-                  <span class="tree-branch-mark" aria-hidden="true"></span>
-                  <span class="tree-option-label">{child.title}</span>
-                  {#if child.notice}
-                    <span class="tree-option-notice" id={`category-tree-notice-${child.id}`}>{child.notice}</span>
-                  {/if}
-                </button>
+                {@render categoryOption(child, item.id)}
               {/each}
             </div>
           {/if}

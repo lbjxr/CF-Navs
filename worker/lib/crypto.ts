@@ -74,8 +74,3 @@ export async function verifyPassword(password: string, stored: string): Promise<
   const computed = await derive(password, salt)
   return timingSafeEqual(computed, hashHex)
 }
-
-// 生成随机 token（hex）
-export function generateToken(): string {
-  return toHex(crypto.getRandomValues(new Uint8Array(32)))
-}

@@ -15,7 +15,7 @@
     exporting?: boolean
     backupError?: string
     backupMessage?: string
-    /** admin/AdminTabContent 以 `bind:importSource` 传入。 */
+    /** Admin 以 `bind:importSource` 传入。 */
     importSource?: ImportSource
     categories?: CategoryOption[]
     bookmarks?: BookmarkOption[]

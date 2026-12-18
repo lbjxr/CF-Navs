@@ -117,6 +117,8 @@ export function toPublicBookmarks(bookmarks: Bookmark[]): PublicBookmark[] {
   return bookmarks.map(toPublicBookmark)
 }
 
+export function toSettingsForm(settings: Settings): SettingsFormValue
+export function toSettingsForm(settings: Settings | null): SettingsFormValue | null
 export function toSettingsForm(settings: Settings | null): SettingsFormValue | null {
   if (!settings) return null
 

@@ -1,20 +1,17 @@
 <svelte:options runes />
 
 <script lang="ts">
-  import { tick } from 'svelte'
-  import { cloneSettingsForm, type SettingsFormModel } from '../../lib/settingsForm'
+  import { createSettingsFormSync, type SettingsSectionProps as Props } from './settingsSection'
   import Slider from '../ui/Slider.svelte'
   import ColorAlphaInput from '../ColorAlphaInput.svelte'
   import { assessTextContrast } from '../../lib/colorContrast'
 
-  interface Props {
-    /** SettingsPanel 以 `bind:form` 传入；写回字段或整体替换都经 bindable setter 通知父组件。 */
-    form: SettingsFormModel
-    saving?: boolean
-  }
-
   let { form = $bindable(), saving = false }: Props = $props()
   const hintId = $props.id()
+  const levels = [
+    { id: 'root', label: '一级分类', font: 'root_font_size', icon: 'root_icon_size', color: 'root_title_color', fontMin: 12, fontMax: 28, iconMin: 14, iconMax: 36 },
+    { id: 'child', label: '二级分类', font: 'child_font_size', icon: 'child_icon_size', color: 'child_title_color', fontMin: 11, fontMax: 24, iconMin: 12, iconMax: 32 },
+  ] as const
 
   function contrastHint(color: string): string {
     if (!color.trim()) return ''
@@ -36,10 +33,7 @@
   const rootHint = $derived(contrastHint(form.category_display.root_title_color))
   const childHint = $derived(contrastHint(form.category_display.child_title_color))
 
-  async function syncForm(): Promise<void> {
-    await tick()
-    form = cloneSettingsForm(form)
-  }
+  const syncForm = createSettingsFormSync(() => form, (next) => { form = next })
 </script>
 
 <fieldset class="group group-wide category-display-settings" disabled={saving} oninput={() => void syncForm()}>
@@ -47,75 +41,43 @@
   <p class="group-desc">按分类层级统一调整首页、导航和搜索分组的标题字号与图标尺寸。移动端自动使用 0.88 缩放，不额外增加一套设置。</p>
 
   <div class="category-display-grid">
-    <section class="category-display-level" aria-labelledby="category-display-root-title">
-      <h3 id="category-display-root-title">一级分类</h3>
-      <Slider
-        label="标题字号"
-        ariaLabel="一级分类标题字号"
-        inputId="settings-category-root-font-size"
-        min={12}
-        max={28}
-        step={1}
-        format="px"
-        bind:value={form.category_display.root_font_size}
-      />
-      <Slider
-        label="图标尺寸"
-        ariaLabel="一级分类图标尺寸"
-        inputId="settings-category-root-icon-size"
-        min={14}
-        max={36}
-        step={1}
-        format="px"
-        bind:value={form.category_display.root_icon_size}
-      />
-      <div class="category-color-field">
-        <span>标题颜色</span>
-        <ColorAlphaInput
-          bind:value={form.category_display.root_title_color}
-          onchange={() => void syncForm()}
-          placeholder="留空跟随主题色"
-          inputLabel="一级分类标题颜色值"
-          ariaDescribedby={rootHint ? `${hintId}-root` : undefined}
+    {#each levels as level (level.id)}
+      {@const contrast = level.id === 'root' ? rootHint : childHint}
+      <section class="category-display-level" aria-labelledby={`category-display-${level.id}-title`}>
+        <h3 id={`category-display-${level.id}-title`}>{level.label}</h3>
+        <Slider
+          label="标题字号"
+          ariaLabel={`${level.label}标题字号`}
+          inputId={`settings-category-${level.id}-font-size`}
+          min={level.fontMin}
+          max={level.fontMax}
+          step={1}
+          format="px"
+          bind:value={form.category_display[level.font]}
         />
-        {#if rootHint}<p id={`${hintId}-root`} class="contrast-hint" data-testid="category-root-contrast">{rootHint}</p>{/if}
-      </div>
-    </section>
-
-    <section class="category-display-level" aria-labelledby="category-display-child-title">
-      <h3 id="category-display-child-title">二级分类</h3>
-      <Slider
-        label="标题字号"
-        ariaLabel="二级分类标题字号"
-        inputId="settings-category-child-font-size"
-        min={11}
-        max={24}
-        step={1}
-        format="px"
-        bind:value={form.category_display.child_font_size}
-      />
-      <Slider
-        label="图标尺寸"
-        ariaLabel="二级分类图标尺寸"
-        inputId="settings-category-child-icon-size"
-        min={12}
-        max={32}
-        step={1}
-        format="px"
-        bind:value={form.category_display.child_icon_size}
-      />
-      <div class="category-color-field">
-        <span>标题颜色</span>
-        <ColorAlphaInput
-          bind:value={form.category_display.child_title_color}
-          onchange={() => void syncForm()}
-          placeholder="留空跟随主题色"
-          inputLabel="二级分类标题颜色值"
-          ariaDescribedby={childHint ? `${hintId}-child` : undefined}
+        <Slider
+          label="图标尺寸"
+          ariaLabel={`${level.label}图标尺寸`}
+          inputId={`settings-category-${level.id}-icon-size`}
+          min={level.iconMin}
+          max={level.iconMax}
+          step={1}
+          format="px"
+          bind:value={form.category_display[level.icon]}
         />
-        {#if childHint}<p id={`${hintId}-child`} class="contrast-hint" data-testid="category-child-contrast">{childHint}</p>{/if}
-      </div>
-    </section>
+        <div class="category-color-field">
+          <span>标题颜色</span>
+          <ColorAlphaInput
+            bind:value={form.category_display[level.color]}
+            onchange={() => void syncForm()}
+            placeholder="留空跟随主题色"
+            inputLabel={`${level.label}标题颜色值`}
+            ariaDescribedby={contrast ? `${hintId}-${level.id}` : undefined}
+          />
+          {#if contrast}<p id={`${hintId}-${level.id}`} class="contrast-hint" data-testid={`category-${level.id}-contrast`}>{contrast}</p>{/if}
+        </div>
+      </section>
+    {/each}
   </div>
 </fieldset>
 

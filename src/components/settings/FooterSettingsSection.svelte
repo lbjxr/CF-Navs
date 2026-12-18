@@ -1,21 +1,11 @@
 <svelte:options runes />
 
 <script lang="ts">
-  import { tick } from 'svelte'
-  import { cloneSettingsForm, type SettingsFormModel } from '../../lib/settingsForm'
-
-  interface Props {
-    /** SettingsPanel 以 `bind:form` 传入；输入后换成克隆对象写回父组件。 */
-    form: SettingsFormModel
-    saving?: boolean
-  }
+  import { createSettingsFormSync, type SettingsSectionProps as Props } from './settingsSection'
 
   let { form = $bindable(), saving = false }: Props = $props()
 
-  async function syncForm(): Promise<void> {
-    await tick()
-    form = cloneSettingsForm(form)
-  }
+  const syncForm = createSettingsFormSync(() => form, (next) => { form = next })
 </script>
 
 <fieldset id="settings-section-footer" class="group group-wide" disabled={saving} oninput={() => void syncForm()}>

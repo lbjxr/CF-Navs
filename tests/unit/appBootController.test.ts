@@ -471,6 +471,24 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'unknown public mode stays out of login after a 500 controller error and retry can recover',
+    plan: {
+      hint: true,
+      publicMode: null,
+      refreshPublic: [publicFailure(serverError), { effect: (world) => { world.publicMode = true } }],
+      status: [{ value: installed }],
+    },
+    drive: async (impl, world, settled) => {
+      await boot(impl, settled); await flush()
+      expect(impl.read()).toMatchObject({ booting: false, currentView: 'home', loginModalOpen: false, rootError: '服务器错误' })
+      await init(impl, settled, 'retry'); await flush()
+      expect(world.log.filter(entry => entry.call === 'ensure').map(entry => entry.args)).not.toContainEqual(['LoginModal'])
+    },
+    check: ({ impl }) => {
+      expect(impl.read()).toMatchObject({ booting: false, currentView: 'home', loginModalOpen: false, rootError: '' })
+    },
+  },
+  {
     name: 'anonymous public load reports a network error: no recheck',
     plan: { hint: true, refreshPublic: [publicFailure(networkError)] },
     drive: async (impl, _w, s) => { await boot(impl, s); await flush() },

@@ -1,14 +1,18 @@
 <svelte:options runes />
 
 <script lang="ts">
+  import { onDestroy } from 'svelte'
   import type { PublicSettings } from '../../shared/types'
   import SearchBox from './SearchBox.svelte'
+  import { createSearchEngineIconRequestUrl, isCacheableSearchEngineIconUrl } from '../lib/searchEngineIconCache'
+  import { updateSearchEngineIconCache } from '../lib/serviceWorkerClient'
 
   interface Props {
     pageTitle?: string
     siteTitleColor?: string
     siteTitleFontSize?: number
     settings?: PublicSettings | null
+    cacheSearchEngineIcons?: boolean
     query?: string
     topNavigation?: boolean
     preview?: boolean
@@ -21,16 +25,61 @@
     siteTitleColor = 'inherit',
     siteTitleFontSize = 32,
     settings = null,
+    cacheSearchEngineIcons = true,
     query = $bindable(''),
     topNavigation = false,
     preview = false,
     themeOverride = null,
     onCompositionChange,
   }: Props = $props()
+  let iconCacheSignature = ''
+  let searchEngineIconCacheUrls: string[] = []
+  let searchEngineIconCacheReady = $state(false)
+  let serviceWorkerContainer: ServiceWorkerContainer | null = null
+  let iconCacheUpdateVersion = 0
+  let listensForControllerChange = false
+  const resendSearchEngineIconCache = () => {
+    const version = ++iconCacheUpdateVersion
+    searchEngineIconCacheReady = false
+    if (!serviceWorkerContainer?.controller || cacheSearchEngineIcons && !preview && !settings) return
+    void updateSearchEngineIconCache(serviceWorkerContainer, searchEngineIconCacheUrls, typeof location === 'undefined' ? '' : location.origin)
+      .then((ready) => {
+        if (version === iconCacheUpdateVersion && serviceWorkerContainer?.controller && ready) {
+          searchEngineIconCacheReady = cacheSearchEngineIcons && searchEngineIconCacheUrls.length > 0
+        }
+      })
+  }
+  $effect(() => {
+    if (preview || !settings) return
+    const origin = typeof location === 'undefined' ? '' : location.origin
+    const urls = cacheSearchEngineIcons && !preview && origin
+      ? [...new Set((settings?.search_engine?.engines ?? [])
+        .filter((engine) => isCacheableSearchEngineIconUrl(engine.icon))
+        .map((engine) => createSearchEngineIconRequestUrl(engine.icon, origin)))].slice(0, 8)
+      : []
+    const signature = `${cacheSearchEngineIcons && !preview}\n${urls.join('\n')}`
+    if (signature === iconCacheSignature) return
+    iconCacheSignature = signature
+    searchEngineIconCacheUrls = urls
+    searchEngineIconCacheReady = false
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      serviceWorkerContainer = navigator.serviceWorker
+      if (!listensForControllerChange) {
+        serviceWorkerContainer.addEventListener('controllerchange', resendSearchEngineIconCache)
+        listensForControllerChange = true
+      }
+      resendSearchEngineIconCache()
+    }
+  })
+  onDestroy(() => {
+    serviceWorkerContainer?.removeEventListener('controllerchange', resendSearchEngineIconCache)
+    listensForControllerChange = false
+  })
 </script>
 
 <section
   class="hero-search"
+  data-search-engine-icon-cache-ready={cacheSearchEngineIcons && !preview && searchEngineIconCacheReady}
   class:top-navigation={topNavigation}
   class:preview
   class:preview-light={preview && themeOverride === 'light'}
@@ -45,6 +94,7 @@
     <div class="search-card">
       <SearchBox
         searchEngine={settings?.search_engine ?? null}
+        cacheSearchEngineIcons={cacheSearchEngineIcons && !preview && searchEngineIconCacheReady}
         bind:query
         showEngineSelector={settings?.search_engine_selector_show ?? true}
         {preview}

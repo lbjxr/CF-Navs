@@ -1,16 +1,24 @@
+// @vitest-environment jsdom
 import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render } from '@testing-library/svelte'
+import HeroSettingsSection from '../../src/components/settings/HeroSettingsSection.svelte'
+import CategoryDisplaySettingsSection from '../../src/components/settings/CategoryDisplaySettingsSection.svelte'
+import { cloneSettingsForm, emptySettingsForm } from '../../src/lib/settingsForm'
+import { reactiveState } from '../helpers/reactiveState.svelte'
+
+afterEach(cleanup)
 
 // 行为部分（折叠/切换/保存等交互）已迁到 tests/unit/adminSettingsBehavior.test.ts；此处保留的是无法挂载验证的
 // 三类源码契约：① CSS grid 规则——`.settings-panel-wrap`/`.settings-form`/`.settings-submenu`/`.settings-workspace`
 // 的 `grid-template-columns/rows`、`grid-column: 1 / -1`、`clamp(0px, calc(100dvh - 180px), 960px)` 高度与
 // `@media (max-width: 1320px/720px)` 折叠；② 分区归属——各 `form.*` 绑定落在哪个 `settings/*Section.svelte`、
 // 预览 iframe 的 `sandbox=""`/`script-src 'none'` 安全属性；③ 模板与菜单渲染顺序（组件标签、`indexOf` 先后）。
-// jsdom 不做 grid 布局、不评估媒体查询，挂载既拿不到这些计算值，跨文件归属/顺序也非单组件可观测。（PROB-18）
+// jsdom 不做 grid 布局、不评估媒体查询；字段用循环生成时用真实 DOM 核对名称和上下限，避免依赖绑定语法。（PROB-18）
 
 describe('admin settings layout', () => {
   it('aligns the settings panel with category and bookmark content', () => {
-    const source = readFileSync('src/components/admin/AdminTabContent.svelte', 'utf8')
+    const source = readFileSync('src/views/Admin.svelte', 'utf8')
     const settingsRule = source.match(/\.settings-panel-wrap\s*\{([^}]+)\}/)?.[1] ?? ''
 
     expect(settingsRule).toContain('width: 100%')
@@ -59,7 +67,7 @@ describe('admin settings layout', () => {
 
   it('lets the admin shell own the scroll and keeps the preview sticky', () => {
     const panel = readFileSync('src/components/SettingsPanel.svelte', 'utf8')
-    const adminContent = readFileSync('src/components/admin/AdminTabContent.svelte', 'utf8')
+    const adminContent = readFileSync('src/views/Admin.svelte', 'utf8')
     const panelRule = panel.match(/\.settings-panel\s*\{([^}]+)\}/)?.[1] ?? ''
     const previewRule = panel.match(/\.settings-preview-column\s*\{([^}]+)\}/)?.[1] ?? ''
     const adminContentRule = adminContent.match(/\.admin-content\s*\{([^}]+)\}/)?.[1] ?? ''
@@ -89,8 +97,9 @@ describe('admin settings layout', () => {
 
     expect(layout).toContain('bind:value={form.content_layout.max_width}')
     expect(card).not.toContain('form.content_layout')
-    expect(hero).toContain('checked={form.search_box_show}')
-    expect(hero).toContain('checked={form.search_engine_selector_show}')
+    const controls = render(HeroSettingsSection, { props: { form: reactiveState(cloneSettingsForm(emptySettingsForm)) } })
+    expect(controls.getByRole('switch', { name: '显示搜索框' })).toBeTruthy()
+    expect(controls.getByRole('switch', { name: '显示引擎选择器' })).toBeTruthy()
     expect(search).not.toContain('form.search_box_show')
     expect(basic).toContain('bind:group={form.theme}')
     expect(basic).toContain('bind:value={form.site_title_color}')
@@ -129,7 +138,8 @@ describe('admin settings layout', () => {
     expect(searchBranch).toContain('<SearchEngineSettingsSection')
     expect(searchBranch).not.toContain('<HeroSettingsSection')
     expect(hero).toContain('bind:value={form.most_visited_count}')
-    expect(hero).toContain('checked={form.site_title_show}')
+    const controls = render(HeroSettingsSection, { props: { form: reactiveState(cloneSettingsForm(emptySettingsForm)) } })
+    expect(controls.getByRole('switch', { name: '显示站点标题' })).toBeTruthy()
     expect(hero).toContain('.field-range {\n    grid-column: 1 / -1;')
     expect(basic).not.toContain('form.custom_css')
     expect(basic).not.toContain('form.custom_js')
@@ -214,19 +224,27 @@ describe('admin settings layout', () => {
     expect(backgroundCard.indexOf('endLabel="结束颜色"')).toBeLessThan(backgroundCard.indexOf('<div class="background-range-grid">'))
     expect(backgroundCard.indexOf('<div class="background-range-grid">')).toBeLessThan(backgroundCard.indexOf('遮罩颜色'))
   })
-  it('exposes category-level visual controls in the advanced section', () => {
+  it('exposes category-level visual controls in the advanced section', async () => {
     const panel = readFileSync('src/components/SettingsPanel.svelte', 'utf8')
-    const categoryDisplay = readFileSync('src/components/settings/CategoryDisplaySettingsSection.svelte', 'utf8')
     const advanced = readFileSync('src/components/settings/AdvancedSettingsSection.svelte', 'utf8')
     const home = readFileSync('src/views/Home.svelte', 'utf8')
 
     expect(panel).not.toContain('<CategoryDisplaySettingsSection bind:form {saving} />')
     expect(advanced).toContain("import CategoryDisplaySettingsSection from './CategoryDisplaySettingsSection.svelte'")
     expect(advanced).toContain('<CategoryDisplaySettingsSection bind:form {saving} />')
-    expect(categoryDisplay).toContain('一级分类标题字号')
-    expect(categoryDisplay).toContain('二级分类标题字号')
-    expect(categoryDisplay).toContain('min={12}')
-    expect(categoryDisplay).toContain('min={11}')
+    const form = reactiveState(cloneSettingsForm(emptySettingsForm))
+    form.category_display.root_font_size = 22
+    form.category_display.child_font_size = 15
+    const controls = render(CategoryDisplaySettingsSection, { props: { form } })
+    const rootFont = controls.getByRole('slider', { name: '一级分类标题字号' }) as HTMLInputElement
+    const childFont = controls.getByRole('slider', { name: '二级分类标题字号' }) as HTMLInputElement
+    expect([rootFont.min, rootFont.max, rootFont.value]).toEqual(['12', '28', '22'])
+    expect([childFont.min, childFont.max, childFont.value]).toEqual(['11', '24', '15'])
+    expect(controls.getByRole('slider', { name: '一级分类图标尺寸' })).toBeTruthy()
+    expect(controls.getByRole('slider', { name: '二级分类图标尺寸' })).toBeTruthy()
+    await fireEvent.input(rootFont, { target: { value: '24' } })
+    expect(form.category_display.root_font_size).toBe(24)
+    expect(form.category_display.child_font_size).toBe(15)
     expect(home).toContain('--category-root-font-size-base')
     expect(home).toContain('* 0.88')
   })
@@ -263,7 +281,7 @@ describe('admin settings layout', () => {
   it('stacks the admin shell and settings preview on narrow screens', () => {
     const admin = readFileSync('src/views/Admin.svelte', 'utf8')
     const sidebar = readFileSync('src/components/AdminSidebar.svelte', 'utf8')
-    const content = readFileSync('src/components/admin/AdminTabContent.svelte', 'utf8')
+    const content = readFileSync('src/views/Admin.svelte', 'utf8')
     const panel = readFileSync('src/components/SettingsPanel.svelte', 'utf8')
 
     expect(admin).toContain('@media (max-width: 720px)')

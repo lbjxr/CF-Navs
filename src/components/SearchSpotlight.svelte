@@ -17,18 +17,21 @@
   import { isBookmarkIconAccessRequired, getPublicCategoryIds } from '../lib/adminListState'
   import { iconAccessKey } from '../lib/iconAccessKey'
   import { getBookmarkQuickAddUrl } from '../lib/bookmarkQuickAdd'
+  import { mountNativeModal } from '../lib/nativeDialog'
 
   interface Props {
     open?: boolean
+    returnFocusTo?: HTMLElement | null
     bookmarks?: PublicBookmark[]
     categories?: PublicCategory[]
     onClose?: () => void
-    onViewBookmark?: (bookmark: PublicBookmark) => void
+    onViewBookmark?: (bookmark: PublicBookmark, returnFocusTo?: HTMLElement | null) => void
     onCreateBookmark?: (url: string) => void | Promise<void>
   }
 
   let {
     open = false,
+    returnFocusTo = null,
     bookmarks = [],
     categories = [],
     onClose = undefined,
@@ -42,9 +45,7 @@
   let query = $state('')
   let activeIndex = $state(0)
   let inputEl: HTMLInputElement | null = $state(null)
-  let dialogEl: HTMLElement | null = $state(null)
-  // 只在处理器 / 副作用里读写，不进模板。
-  let previousActiveElement: HTMLElement | null = null
+  let dialogEl: HTMLDialogElement | null = $state(null)
   let wasOpen = false
 
   // 索引只随 bookmarks/categories 变化重建，不随每次输入（即时过滤，不防抖：面板 ≤50 行开销极小）。
@@ -82,7 +83,6 @@
   })
 
   async function handleOpened(): Promise<void> {
-    previousActiveElement = (typeof document !== 'undefined' ? document.activeElement : null) as HTMLElement | null
     query = ''
     activeIndex = 0
     setPageScrollLocked(true)
@@ -91,11 +91,10 @@
   }
 
   function handleClosed(): void {
+    if (dialogEl?.open) dialogEl.close()
     setPageScrollLocked(false)
     query = ''
     activeIndex = 0
-    previousActiveElement?.focus?.()
-    previousActiveElement = null
   }
 
   onDestroy(() => setPageScrollLocked(false))
@@ -107,7 +106,8 @@
     // open_method: 1=新窗口 2=当前页 3=当前页弹层（复用 App 持有的 BookmarkLinkModal）
     if (bookmark.open_method === 3) {
       onClose?.()
-      onViewBookmark?.(bookmark)
+      // 先等 Spotlight 归还焦点，再让预览模态记录它的返回目标。
+      void tick().then(() => onViewBookmark?.(bookmark, returnFocusTo))
       return
     }
     if (bookmark.open_method === 2) {
@@ -119,35 +119,35 @@
     onClose?.()
   }
 
-  function focusableElements(): HTMLElement[] {
-    if (!dialogEl) return []
-    const nodes = dialogEl.querySelectorAll<HTMLElement>(
-      'button, [href], input, [tabindex]:not([tabindex="-1"])',
-    )
-    return Array.from(nodes).filter((node) => !node.hasAttribute('disabled'))
-  }
-
   function handleKeydown(event: KeyboardEvent): void {
     if (event.isComposing || event.key === 'Process') return
 
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      onClose?.()
+    if (event.key === 'Tab') {
+      const focusable = Array.from(dialogEl?.querySelectorAll<HTMLElement>(
+        'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+      ) ?? []).filter((element) => element.tabIndex >= 0 && !element.closest('[hidden], [aria-hidden="true"]'))
+      const first = focusable[0]
+      // Chromium can move focus out of this modal when the combobox is its only tab stop.
+      // Let native sequential navigation handle multi-control dialogs; guard only this empty edge.
+      if (focusable.length <= 1) {
+        event.preventDefault()
+        const focusTarget = first ?? inputEl
+        focusTarget?.focus()
+      } else {
+        const last = focusable[focusable.length - 1]
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault()
+          last?.focus()
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault()
+          first?.focus()
+        }
+      }
       return
     }
 
-    if (event.key === 'Tab') {
-      const list = focusableElements()
-      if (list.length === 0) return
-      const first = list[0]
-      const last = list[list.length - 1]
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
+    if ((event.key === 'Home' || event.key === 'End') && event.target === inputEl) {
+      // Keep text editing (including Shift/Ctrl/Meta selection) native in the search field.
       return
     }
 
@@ -182,6 +182,11 @@
     }
   }
 
+  function handleNativeCancel(event: Event): void {
+    event.preventDefault()
+    onClose?.()
+  }
+
   function categoryTitle(categoryId: number): string {
     return categoryTitles.get(categoryId) ?? ''
   }
@@ -201,18 +206,16 @@
 </script>
 
 {#if open}
-  <!-- scrim：点击遮罩关闭；对齐 ConfirmDialog 的居中+模糊形态 -->
-  <div class="spotlight-scrim">
-    <button type="button" class="spotlight-backdrop" aria-label="关闭搜索" onclick={() => onClose?.()}></button>
-    <div
-      class="spotlight-panel"
-      role="dialog"
-      aria-modal="true"
-      aria-label="搜索书签"
-      tabindex="-1"
-      bind:this={dialogEl}
-      onkeydown={handleKeydown}
-    >
+  <dialog
+    use:mountNativeModal={returnFocusTo}
+    class="spotlight-scrim"
+    aria-label="搜索书签"
+    bind:this={dialogEl}
+    onkeydown={handleKeydown}
+    oncancel={handleNativeCancel}
+  >
+    <button type="button" class="spotlight-backdrop" aria-label="关闭搜索" tabindex="-1" onclick={() => onClose?.()}></button>
+    <div class="spotlight-panel">
       <div class="spotlight-input-row">
         <svg class="spotlight-search-icon" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="11" cy="11" r="7" />
@@ -282,21 +285,38 @@
         <span>{quickAddUrl ? 'Enter 新增书签 · Esc 关闭' : '↑↓ 选择 · Enter 打开 · Esc 关闭'}</span>
       </div>
     </div>
-  </div>
+  </dialog>
 {/if}
 
 <style>
   .spotlight-scrim {
     position: fixed;
     inset: 0;
-    z-index: 240;
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    padding: 15vh 16px 16px;
+    box-sizing: border-box;
+    width: auto;
+    height: auto;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    color: inherit;
+    overflow: hidden;
     background: rgba(15, 23, 42, 0.55);
     backdrop-filter: blur(10px) saturate(1.08);
     -webkit-backdrop-filter: blur(10px) saturate(1.08);
+    padding: 15vh 16px 16px;
+    overscroll-behavior: contain;
+  }
+
+  .spotlight-scrim[open] {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+  }
+
+  .spotlight-scrim::backdrop {
+    background: transparent;
+    overflow: hidden;
     overscroll-behavior: contain;
   }
 

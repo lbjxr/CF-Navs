@@ -63,6 +63,7 @@
     categories?: PublicCategory[]
     bookmarks?: PublicBookmark[]
     settings?: PublicSettings | null
+    cacheSearchEngineIcons?: boolean
     title?: string
     isAuthenticated?: boolean
     authLoading?: boolean
@@ -78,12 +79,14 @@
     activeThemeMode?: ThemeMode
     onToggleTheme?: () => AsyncVoid
     onOpenSearch?: () => AsyncVoid
+    onGuideOpenChange?: (open: boolean) => void
   }
 
   let {
     categories = [],
     bookmarks = [],
     settings = null,
+    cacheSearchEngineIcons = false,
     title = '',
     isAuthenticated = false,
     authLoading = false,
@@ -99,6 +102,7 @@
     activeThemeMode = 'auto',
     onToggleTheme = undefined,
     onOpenSearch = undefined,
+    onGuideOpenChange = undefined,
   }: Props = $props()
 
   // HomeHeroSearch 以 `bind:query` 写回。
@@ -406,7 +410,7 @@
   function updateActiveRootFromScroll(): void {
     if (hasSearchQuery || performance.now() < scrollSpySuppressedUntil || rootSectionNodes.size === 0) return
 
-    const threshold = navigationScrollOffset + 36
+    const threshold = getHomeNavigationScrollOffset() + 36
     const sectionTops = new Map(
       [...rootSectionNodes].map(([rootId, node]) => [rootId, node.getBoundingClientRect().top]),
     )
@@ -448,10 +452,13 @@
     for (const step of steps) window.scrollTo(step)
   }
 
+  function getHomeNavigationScrollOffset(): number {
+    return isTopNavigation ? Math.max(navigationScrollOffset, topNavBottom + 12) : navigationScrollOffset
+  }
+
   function scrollToHomeSortTarget(target: HTMLElement): void {
     scrollSpySuppressedUntil = performance.now() + 900
-    const offset = isTopNavigation ? Math.max(navigationScrollOffset, topNavBottom + 12) : navigationScrollOffset
-    scrollHomeTo(target, 'instant', offset)
+    scrollHomeTo(target, 'instant', getHomeNavigationScrollOffset())
   }
 
   async function scrollContentIntoView(): Promise<void> {
@@ -477,7 +484,7 @@
       return
     }
 
-    scrollHomeTo(targetNode)
+    scrollHomeTo(targetNode, 'smooth', getHomeNavigationScrollOffset())
   }
   async function focusCategory(categoryId: number): Promise<void> {
     // focus 请求由响应式语句触发；等当前更新结束后再改选择，让分类分组重新派生。
@@ -509,11 +516,14 @@
   }
 
   function openGuide(): void {
+    if (guideOpen) return
     guideOpen = true
+    onGuideOpenChange?.(true)
   }
 
   function handleGuideClose(): void {
     guideOpen = false
+    onGuideOpenChange?.(false)
     void tick().then(() => document.querySelector<HTMLButtonElement>('[data-testid="home-actions-menu-trigger"]')?.focus())
   }
 
@@ -540,6 +550,7 @@
   })
 
   onDestroy(() => {
+    if (guideOpen) onGuideOpenChange?.(false)
     stopSearchBoxObserver?.()
     stopSearchBoxObserver = null
     cancelSearchFilterUpdate()
@@ -588,6 +599,7 @@
     {siteTitleColor}
     {siteTitleFontSize}
     {settings}
+    {cacheSearchEngineIcons}
     topNavigation={isTopNavigation}
     bind:query={searchQuery}
     onCompositionChange={(active) => { searchComposing = active }}

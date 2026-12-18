@@ -1,6 +1,8 @@
 <svelte:options runes />
 
 <script lang="ts">
+  import { mountNativeModal } from '../lib/nativeDialog'
+
   interface Props {
     open?: boolean
     title?: string
@@ -41,41 +43,29 @@
     void onConfirm?.()
   }
 
-  function handleKeydown(event: KeyboardEvent) {
-    if (!open || loading) return
+  function handleNativeCancel(event: Event) {
+    event.preventDefault()
+    handleCancel()
+  }
 
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      handleCancel()
-      return
-    }
-
-    if (event.key === 'Enter') {
-      event.preventDefault()
-      handleConfirm()
-    }
+  function handleBackdropClick(event: MouseEvent) {
+    if (event.target === event.currentTarget) handleCancel()
   }
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
-
 {#if open}
-  <div class="confirm-backdrop">
-    <button
-      type="button"
-      class="confirm-scrim"
-      aria-label="取消确认"
-      onclick={handleCancel}
-      disabled={loading}
-    ></button>
-
+  <dialog
+    use:mountNativeModal
+    class="confirm-backdrop"
+    role="alertdialog"
+    aria-labelledby="confirm-dialog-title"
+    aria-describedby="confirm-dialog-description"
+    onclick={handleBackdropClick}
+    oncancel={handleNativeCancel}
+  >
     <div
       class="confirm-dialog"
       class:is-danger={isDanger}
-      role="alertdialog"
-      aria-modal="true"
-      aria-labelledby="confirm-dialog-title"
-      aria-describedby="confirm-dialog-description"
     >
       <div class="confirm-mark" aria-hidden="true">
         <span>!</span>
@@ -95,7 +85,8 @@
       </div>
 
       <div class="confirm-actions">
-        <button type="button" class="ghost-button" onclick={handleCancel} disabled={loading}>
+        <!-- svelte-ignore a11y_autofocus (destructive confirmation starts on the safe action) -->
+        <button type="button" class="ghost-button" onclick={handleCancel} disabled={loading} autofocus>
           {cancelLabel}
         </button>
         <button type="button" class="confirm-button" onclick={handleConfirm} disabled={loading || confirmDisabled}>
@@ -103,33 +94,44 @@
         </button>
       </div>
     </div>
-  </div>
+  </dialog>
 {/if}
 
 <style>
   .confirm-backdrop {
     position: fixed;
     inset: 0;
-    z-index: 1300;
+    box-sizing: border-box;
+    width: auto;
+    height: auto;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    padding: 16px;
+    color: inherit;
+    background: transparent;
+    overflow: hidden;
+  }
+
+  .confirm-backdrop[open] {
     display: grid;
     place-items: center;
+  }
+
+  .confirm-backdrop::backdrop {
     padding: 16px;
     background:
       radial-gradient(circle at 50% 30%, rgba(255, 255, 255, 0.16), transparent 34%),
       rgba(15, 23, 42, 0.54);
     backdrop-filter: blur(10px) saturate(1.08);
     -webkit-backdrop-filter: blur(10px) saturate(1.08);
+    overflow: hidden;
     overscroll-behavior: contain;
   }
 
-  .confirm-scrim {
-    position: absolute;
-    inset: 0;
-    border: 0;
-    border-radius: 0;
-    padding: 0;
-    background: transparent;
-    cursor: pointer;
+  .confirm-backdrop:modal {
+    overscroll-behavior: contain;
   }
 
   .confirm-dialog {

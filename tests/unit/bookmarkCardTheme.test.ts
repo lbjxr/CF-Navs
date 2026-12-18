@@ -11,19 +11,22 @@ describe('bookmark card theme styles', () => {
   it('uses backdrop blur on both card variants for the glass surface', () => {
     const compact = readFileSync('src/components/BookmarkCardCompact.svelte', 'utf8')
     const info = readFileSync('src/components/BookmarkCardInfo.svelte', 'utf8')
+    const surface = readFileSync('src/components/bookmarkCardSurface.css', 'utf8')
 
-    expect(compact).toContain('backdrop-filter: blur(20px) saturate(160%);')
-    expect(info).toContain('backdrop-filter: blur(20px) saturate(160%);')
+    for (const source of [compact, info]) {
+      expect(source).toContain("import './bookmarkCardSurface.css'")
+      expect(source).toContain('data-card-surface')
+    }
+    expect(surface).toContain('.bookmark-card[data-card-surface]')
+    expect(surface).toContain('backdrop-filter: blur(20px) saturate(160%);')
   })
 
   it('builds the dark-mode surface from dark glass instead of a white haze', () => {
-    const compact = readFileSync('src/components/BookmarkCardCompact.svelte', 'utf8')
-    const info = readFileSync('src/components/BookmarkCardInfo.svelte', 'utf8')
+    const surface = readFileSync('src/components/bookmarkCardSurface.css', 'utf8')
 
-    for (const source of [compact, info]) {
-      expect(source).toContain('rgb(15 23 42 / calc(var(--card-bg-opacity, 0.15) * 0.55))')
-      expect(source).toContain('rgb(2 6 23 / calc(var(--card-bg-opacity, 0.15) * 0.42))')
-    }
+    expect(surface).toContain("[data-theme='dark'] .bookmark-card[data-card-surface]")
+    expect(surface).toContain('rgb(15 23 42 / calc(var(--card-bg-opacity, 0.15) * 0.55))')
+    expect(surface).toContain('rgb(2 6 23 / calc(var(--card-bg-opacity, 0.15) * 0.42))')
   })
 
   it('keeps compact card titles readable in dark mode', () => {
@@ -48,16 +51,14 @@ describe('bookmark card theme styles', () => {
   })
 
   it('keeps eye-care surfaces connected to the user-controlled card opacity', () => {
-    const compact = readFileSync('src/components/BookmarkCardCompact.svelte', 'utf8')
-    const info = readFileSync('src/components/BookmarkCardInfo.svelte', 'utf8')
+    const surface = readFileSync('src/components/bookmarkCardSurface.css', 'utf8')
     const search = readFileSync('src/components/SearchBox.svelte', 'utf8')
     const sidebar = readFileSync('src/components/Sidebar.svelte', 'utf8')
 
-    for (const source of [compact, info, search, sidebar]) {
+    for (const source of [surface, search, sidebar]) {
       expect(source).toContain('var(--card-bg-opacity, 0.9)')
     }
-    expect(compact).not.toContain('background: rgb(var(--card-bg-rgb));')
-    expect(info).not.toContain('background: rgb(var(--card-bg-rgb));')
+    expect(surface).not.toContain('background: rgb(var(--card-bg-rgb));')
     expect(search).not.toContain('background-color: rgb(var(--card-bg-rgb));')
   })
 

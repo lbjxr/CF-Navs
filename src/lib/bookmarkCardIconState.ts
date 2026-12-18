@@ -4,19 +4,6 @@ import { iconifyProxyIcon, isIconifyIconUrl, logoSurfIcon } from './icons'
 import { withIconAccessKey } from './iconAccessKey'
 import { createBookmarkIconCacheKey } from './localBookmarkIconCache'
 
-export type BookmarkCardIconStateInput = {
-  bookmark: PublicBookmark
-  iconInView: boolean
-  cachedIconFailed: boolean
-  fallbackFailed: boolean
-  syncLocalCachedIconUrl?: string
-  localCachedIconUrl?: string
-  localCachePending?: boolean
-  shouldWaitForLocalIconCache?: boolean
-  /** 私密对象的短期授权 key；公开对象必须留空，否则会丢掉共享缓存语义。 */
-  iconAccessKey?: string
-}
-
 export type BookmarkCardIconBaseInput = {
   bookmark: PublicBookmark
   iconInView: boolean
@@ -58,8 +45,6 @@ export type BookmarkCardIconUrlState = {
   iconUrl: string
   hasRenderableIcon: boolean
 }
-
-export type BookmarkCardIconState = BookmarkCardIconBaseState & BookmarkCardIconUrlState
 
 export function createBookmarkCardIconStateKey(
   bookmark: PublicBookmark,
@@ -152,10 +137,6 @@ export function deriveBookmarkCardIconBase(input: BookmarkCardIconBaseInput): Bo
   }
 }
 
-export function shouldReadBookmarkLocalIconCache(input: BookmarkCardIconBaseInput): boolean {
-  return deriveBookmarkCardIconBase(input).shouldReadLocalIconCache
-}
-
 export function deriveBookmarkCardIconUrl(input: BookmarkCardIconUrlInput): BookmarkCardIconUrlState {
   const {
     bookmark,
@@ -196,28 +177,5 @@ export function deriveBookmarkCardIconUrl(input: BookmarkCardIconUrlInput): Book
   return {
     iconUrl,
     hasRenderableIcon: Boolean(iconUrl) && !fallbackFailed,
-  }
-}
-
-export function deriveBookmarkCardIconState(input: BookmarkCardIconStateInput): BookmarkCardIconState {
-  const baseState = deriveBookmarkCardIconBase({
-    bookmark: input.bookmark,
-    iconInView: input.iconInView,
-    shouldWaitForLocalIconCache: input.shouldWaitForLocalIconCache,
-    iconAccessKey: input.iconAccessKey,
-  })
-  const urlState = deriveBookmarkCardIconUrl({
-    bookmark: input.bookmark,
-    baseState,
-    cachedIconFailed: input.cachedIconFailed,
-    fallbackFailed: input.fallbackFailed,
-    syncLocalCachedIconUrl: input.syncLocalCachedIconUrl,
-    localCachedIconUrl: input.localCachedIconUrl,
-    localCachePending: input.localCachePending,
-  })
-
-  return {
-    ...baseState,
-    ...urlState,
   }
 }

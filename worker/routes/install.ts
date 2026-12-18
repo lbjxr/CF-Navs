@@ -4,12 +4,13 @@ import { ErrCode } from '../../shared/types'
 import { hashPassword } from '../lib/crypto'
 import { getSettingValues, setSettingValue } from '../lib/db'
 import { initializeSchema } from '../lib/installSchema'
-import { fail, ok } from '../lib/response'
+import { fail, noStore, ok } from '../lib/response'
 import { createSession } from '../lib/session'
 import { hasSessionBinding } from '../lib/sessionStore'
 import { getClientIp } from '../middleware/rateLimit'
 import type { Env, HonoEnv, LoginRateLimitState } from '../types'
 import { authorizeSetup, isSameOriginRequest } from '../lib/setupToken'
+import { databaseIsReachable, isMissingTableError, sessionStoreIsReachable } from '../lib/setupAvailability'
 import {
   RATE_LIMIT_MAX_ATTEMPTS,
   clearInstallFailures,
@@ -38,42 +39,11 @@ interface InstallationState {
   schemaVersion: number | null
 }
 
-function noStore(response: Response): Response {
-  response.headers.set('Cache-Control', 'no-store')
-  return response
-}
-
-function isMissingTableError(error: unknown): boolean {
-  return (error instanceof Error ? error.message : String(error))
-    .toLowerCase()
-    .includes('no such table')
-}
-
 function getMissingBindings(env: Partial<Env>): InstallBinding[] {
   const missing: InstallBinding[] = []
   if (!env.DB || typeof env.DB.prepare !== 'function') missing.push('DB')
   if (!hasSessionBinding(env)) missing.push('SESSION')
   return missing
-}
-
-async function databaseIsReachable(db: D1Database): Promise<boolean> {
-  try {
-    await db.prepare('SELECT 1 AS ok').first()
-    return true
-  } catch (error) {
-    console.error('[install] database probe failed:', error)
-    return false
-  }
-}
-
-async function sessionStoreIsReachable(session: KVNamespace): Promise<boolean> {
-  try {
-    await session.get(KV_PROBE_KEY)
-    return true
-  } catch (error) {
-    console.error('[install] session store probe failed:', error)
-    return false
-  }
 }
 
 function getRateLimitKey(ip: string): string {
@@ -153,7 +123,7 @@ installRoutes.get('/install/status', async (c) => {
     return noStore(c.json(ok({ state: 'bindings_missing', missing } satisfies InstallStatusResp)))
   }
 
-  if (!(await databaseIsReachable(c.env.DB))) {
+  if (!(await databaseIsReachable(c.env.DB, 'install'))) {
     return noStore(c.json(ok({ state: 'unavailable', reason: 'database_unreachable' } satisfies InstallStatusResp)))
   }
 
@@ -176,7 +146,7 @@ installRoutes.get('/install/status', async (c) => {
   if (sessionMissing) {
     return noStore(c.json(ok({ state: 'bindings_missing', missing: ['SESSION'] } satisfies InstallStatusResp)))
   }
-  if (!(await sessionStoreIsReachable(c.env.SESSION))) {
+  if (!(await sessionStoreIsReachable(c.env.SESSION, 'install', KV_PROBE_KEY))) {
     return noStore(c.json(ok({ state: 'unavailable', reason: 'session_store_unreachable' } satisfies InstallStatusResp)))
   }
 
@@ -201,7 +171,7 @@ installRoutes.post('/install', async (c) => {
   }
 
   const databaseMissing = !c.env.DB || typeof c.env.DB.prepare !== 'function'
-  if (databaseMissing || !(await databaseIsReachable(c.env.DB))) {
+  if (databaseMissing || !(await databaseIsReachable(c.env.DB, 'install'))) {
     return noStore(c.json(fail(ErrCode.SERVER_ERROR, 'required bindings are unavailable')))
   }
 
@@ -220,7 +190,7 @@ installRoutes.post('/install', async (c) => {
   }
 
   const sessionMissing = !hasSessionBinding(c.env)
-  if (sessionMissing || !(await sessionStoreIsReachable(c.env.SESSION))) {
+  if (sessionMissing || !(await sessionStoreIsReachable(c.env.SESSION, 'install', KV_PROBE_KEY))) {
     return noStore(c.json(fail(ErrCode.SERVER_ERROR, 'required bindings are unavailable')))
   }
 

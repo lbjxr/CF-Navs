@@ -1,16 +1,10 @@
 <svelte:options runes />
 
 <script lang="ts">
-  import { tick, untrack } from 'svelte'
-  import { cloneSettingsForm, type SettingsFormModel } from '../../lib/settingsForm'
+  import { untrack } from 'svelte'
+  import { createSettingsFormSync, type SettingsSectionProps as Props } from './settingsSection'
   import Switch from '../ui/Switch.svelte'
   import Tooltip from '../ui/Tooltip.svelte'
-
-  interface Props {
-    /** SettingsPanel 以 `bind:form` 传入；写回字段或整体替换都经 bindable setter 通知父组件。 */
-    form: SettingsFormModel
-    saving?: boolean
-  }
 
   let { form = $bindable(), saving = false }: Props = $props()
 
@@ -24,10 +18,7 @@
     })
   })
 
-  async function syncForm(): Promise<void> {
-    await tick()
-    form = cloneSettingsForm(form)
-  }
+  const syncForm = createSettingsFormSync(() => form, (next) => { form = next })
 </script>
 
 <fieldset
@@ -121,26 +112,6 @@
   .card-style-group .radio-option:has(input:checked) {
     border-color: var(--sp-accent);
     box-shadow: 0 0 0 1px var(--sp-accent);
-  }
-
-  .field-switch {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    border: 1px solid var(--sp-toggle-border);
-    border-radius: 12px;
-    padding: 13px 15px;
-    background: var(--sp-toggle-bg);
-  }
-
-  .switch-copy {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--sp-label);
-    font-size: 14px;
-    font-weight: 600;
   }
 
   .radio-option input[type='radio'] {

@@ -4,6 +4,7 @@
   import { tick } from 'svelte'
   import { getAnchoredOverlayPosition } from '../lib/navigationLayout'
   import CategoryIcon from './CategoryIcon.svelte'
+  import { isKeyboardEventFromOpenDialog } from '../lib/nativeDialog'
 
   type HomeCategoryScopeItem = {
     id: number
@@ -154,6 +155,7 @@
   }
 
   function handleWindowKeyDown(event: KeyboardEvent): void {
+    if (isKeyboardEventFromOpenDialog(event)) return
     if (!moreOpen || event.key !== 'Escape') return
     event.preventDefault()
     closeMore(true)
@@ -234,21 +236,17 @@
                 style={moreMenuStyle}
                 bind:this={moreMenu}
               >
-                {#if onAddBookmark}
-                  <button type="button" class="scope-more-item" role="menuitem" onclick={runAddBookmark}>
-                    新增书签
-                  </button>
-                {/if}
-                {#if onCreateSubcategory}
-                  <button type="button" class="scope-more-item" role="menuitem" onclick={runCreateSubcategory}>
-                    新建子分类
-                  </button>
-                {/if}
-                {#if onRequestSort}
-                  <button type="button" class="scope-more-item" role="menuitem" onclick={runRequestSort}>
-                    排序
-                  </button>
-                {/if}
+                {#each [
+                  { label: '新增书签', available: onAddBookmark, run: runAddBookmark },
+                  { label: '新建子分类', available: onCreateSubcategory, run: runCreateSubcategory },
+                  { label: '排序', available: onRequestSort, run: runRequestSort },
+                ] as action (action.label)}
+                  {#if action.available}
+                    <button type="button" class="scope-more-item" role="menuitem" onclick={action.run}>
+                      {action.label}
+                    </button>
+                  {/if}
+                {/each}
               </div>
             {/if}
           </div>
@@ -333,10 +331,6 @@
     gap: 0.7rem;
   }
 
-  .scope-copy h2 {
-    margin: 0;
-  }
-
   .scope-root-trigger,
   .scope-tabs button {
     position: relative;
@@ -378,6 +372,7 @@
     box-shadow: 0 0 0 7px color-mix(in srgb, var(--home-accent-color) 12%, transparent);
   }
   .scope-copy h2 {
+    margin: 0;
     flex: 0 1 auto;
     min-width: 0;
     max-width: 100%;

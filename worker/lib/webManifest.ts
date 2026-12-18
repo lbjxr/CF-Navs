@@ -1,4 +1,5 @@
 import { extractAttribute, fetchFollowingSafeRedirects, resolveHttpUrl } from './pageMetadata'
+import { readBoundedBody } from './boundedBody'
 
 export type ManifestIconCandidate = {
   url: string
@@ -39,8 +40,8 @@ export async function fetchManifestJson(
     })
     if (!response.ok || !isManifestContentType(response.headers.get('Content-Type'))) return null
 
-    const bytes = await readLimitedBytes(response, MAX_MANIFEST_BYTES)
-    if (!bytes) return null
+    const bytes = await readBoundedBody(response.body, MAX_MANIFEST_BYTES)
+    if (!bytes?.byteLength) return null
     return JSON.parse(new TextDecoder().decode(bytes))
   } catch {
     return null
@@ -69,30 +70,6 @@ function isManifestContentType(contentType: string | null): boolean {
   if (!contentType) return true
   const mime = contentType.split(';', 1)[0].trim().toLowerCase()
   return mime === 'application/manifest+json' || mime === 'application/json' || mime === 'text/json'
-}
-
-async function readLimitedBytes(response: Response, maxBytes: number): Promise<Uint8Array | null> {
-  const reader = response.body?.getReader()
-  if (!reader) return null
-
-  const chunks: Uint8Array[] = []
-  let total = 0
-  while (true) {
-    const { value, done } = await reader.read()
-    if (done) break
-    if (!value) continue
-    total += value.byteLength
-    if (total > maxBytes) return null
-    chunks.push(value)
-  }
-
-  const out = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    out.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return out
 }
 
 function normalizeManifestIcon(icon: unknown, manifestUrl: string): ManifestIconCandidate | null {

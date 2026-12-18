@@ -8,10 +8,11 @@ import {
 } from '../lib/bootstrap'
 import { hashPassword } from '../lib/crypto'
 import { getSettingValues } from '../lib/db'
-import { fail, ok } from '../lib/response'
+import { fail, noStore, ok } from '../lib/response'
 import { createSession } from '../lib/session'
 import { hasSessionBinding } from '../lib/sessionStore'
 import { authorizeSetup, isSameOriginRequest } from '../lib/setupToken'
+import { databaseIsReachable, isMissingTableError, sessionStoreIsReachable } from '../lib/setupAvailability'
 import {
   RATE_LIMIT_MAX_ATTEMPTS,
   clearInstallFailures,
@@ -26,6 +27,7 @@ import type { HonoEnv } from '../types'
 const MIN_PASSWORD_LENGTH = 8
 const MAX_PASSWORD_LENGTH = 12
 const CONTROL_CHARACTERS = /\p{Cc}/u
+const KV_PROBE_KEY = '__cf_navs_recover_probe__'
 
 // 恢复端点专用密码策略（有意区别于 /install 的 12–256）：长度 8–12，且至少包含
 // 小写/大写/数字/符号 四类中的两类。登录不再校验长度，此策略不影响后续登录。
@@ -41,39 +43,8 @@ export function isValidRecoverPassword(value: unknown): value is string {
   return classes >= 2
 }
 
-function noStore(response: Response): Response {
-  response.headers.set('Cache-Control', 'no-store')
-  return response
-}
-
-function isMissingTableError(error: unknown): boolean {
-  return (error instanceof Error ? error.message : String(error))
-    .toLowerCase()
-    .includes('no such table')
-}
-
 function getRateLimitKey(ip: string): string {
   return `recover:${ip}`
-}
-
-async function databaseIsReachable(db: D1Database): Promise<boolean> {
-  try {
-    await db.prepare('SELECT 1 AS ok').first()
-    return true
-  } catch (error) {
-    console.error('[recover] database probe failed:', error)
-    return false
-  }
-}
-
-async function sessionStoreIsReachable(session: KVNamespace): Promise<boolean> {
-  try {
-    await session.get('__cf_navs_recover_probe__')
-    return true
-  } catch (error) {
-    console.error('[recover] session store probe failed:', error)
-    return false
-  }
 }
 
 export const recoverRoutes = new Hono<HonoEnv>()
@@ -84,10 +55,10 @@ recoverRoutes.post('/recover', async (c) => {
   }
 
   const databaseMissing = !c.env.DB || typeof c.env.DB.prepare !== 'function'
-  if (databaseMissing || !(await databaseIsReachable(c.env.DB))) {
+  if (databaseMissing || !(await databaseIsReachable(c.env.DB, 'recover'))) {
     return noStore(c.json(fail(ErrCode.SERVER_ERROR, 'required bindings are unavailable')))
   }
-  if (!hasSessionBinding(c.env) || !(await sessionStoreIsReachable(c.env.SESSION))) {
+  if (!hasSessionBinding(c.env) || !(await sessionStoreIsReachable(c.env.SESSION, 'recover', KV_PROBE_KEY))) {
     return noStore(c.json(fail(ErrCode.SERVER_ERROR, 'required bindings are unavailable')))
   }
 

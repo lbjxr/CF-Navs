@@ -76,4 +76,96 @@ describe('SearchBox 默认引擎同步（Issue #25）', () => {
 
     expect(engineButton().getAttribute('aria-label')).toBe('当前搜索引擎：Google')
   })
+
+  it('菜单图标即时开始加载，关闭重开时保留已加载图片', async () => {
+    const setting = engineSetting({ engines: [
+      { name: 'Google', icon: 'https://google.example/icon.svg', url_template: 'https://www.google.com/search?q={q}' },
+      { name: 'Bing', icon: 'https://bing.example/icon.svg', url_template: 'https://www.bing.com/search?q={q}' },
+    ] })
+    render(SearchBox, { props: { searchEngine: setting } })
+    const currentImage = document.querySelector('.engine-current-icon img')
+    expect(currentImage?.getAttribute('loading')).toBe('lazy')
+    expect(currentImage?.getAttribute('src')).toBe('https://google.example/icon.svg')
+    expect(document.querySelector('.engine-menu')).toBeNull()
+    await fireEvent.click(engineButton())
+
+    const listbox = screen.getByRole('listbox') as HTMLDivElement
+    const images = [...listbox.querySelectorAll('img')]
+    expect(images).toHaveLength(2)
+    expect(images.every((image) => image.getAttribute('loading') === 'eager')).toBe(true)
+    expect(images.every((image) => image.getAttribute('fetchpriority') === 'low')).toBe(true)
+    expect(listbox.querySelectorAll('.search-engine-icon-fallback')).toHaveLength(2)
+
+    const bingImage = images[1]
+    Object.defineProperty(bingImage, 'naturalWidth', { configurable: true, value: 16 })
+    await fireEvent.load(bingImage)
+    expect(bingImage.classList.contains('is-loaded')).toBe(true)
+    expect(bingImage.closest('.engine-menu-icon')?.querySelector('.search-engine-icon-fallback')).toBeNull()
+
+    await fireEvent.click(engineButton())
+    expect(listbox.hidden).toBe(true)
+    expect(listbox.inert).toBe(true)
+    await fireEvent.click(engineButton())
+
+    expect(screen.getByRole('listbox')).toBe(listbox)
+    expect(listbox.querySelectorAll('img')[1]).toBe(bingImage)
+    expect(bingImage.classList.contains('is-loaded')).toBe(true)
+  })
+
+  it('图标加载失败时继续显示首字母，切换图标地址后恢复占位', async () => {
+    const initial = engineSetting({ engines: [
+      { name: 'Google', icon: 'https://google.example/old.svg', url_template: 'https://www.google.com/search?q={q}' },
+      { name: 'Bing', icon: 'https://bing.example/icon.svg', url_template: 'https://www.bing.com/search?q={q}' },
+    ] })
+    const { rerender } = render(SearchBox, { props: { searchEngine: initial } })
+    await fireEvent.click(engineButton())
+    const option = screen.getByRole('option', { name: /Google/ })
+    const image = option.querySelector('img') as HTMLImageElement
+    expect(option.querySelector('.search-engine-icon-fallback')?.textContent).toBe('G')
+    await fireEvent.error(image)
+    expect(option.querySelector('.search-engine-icon-fallback')?.textContent).toBe('G')
+
+    await rerender({ searchEngine: engineSetting({ engines: [
+      { name: 'Google', icon: 'https://google.example/icon.svg', url_template: 'https://www.google.com/search?q={q}' },
+      { name: 'Bing', icon: '', url_template: 'https://www.bing.com/search?q={q}' },
+    ] }) })
+    const updatedImage = screen.getByRole('option', { name: /Google/ }).querySelector('img')
+    expect(updatedImage).not.toBe(image)
+    expect(updatedImage?.closest('.engine-menu-icon')?.querySelector('.search-engine-icon-fallback')?.textContent).toBe('G')
+
+    Object.defineProperty(image, 'naturalWidth', { configurable: true, value: 16 })
+    await fireEvent.load(image)
+    expect(updatedImage?.classList.contains('is-loaded')).toBe(false)
+    expect(updatedImage?.closest('.engine-menu-icon')?.querySelector('.search-engine-icon-fallback')?.textContent).toBe('G')
+  })
+
+  it('签名图标地址保持直连，不切到同源缓存代理', async () => {
+    const signedIcon = 'https://signed.example/icon.svg?x-amz-signature=secret'
+    const setting = engineSetting({ engines: [
+      { name: 'Google', icon: signedIcon, url_template: 'https://www.google.com/search?q={q}' },
+      { name: 'Bing', icon: '', url_template: 'https://www.bing.com/search?q={q}' },
+    ] })
+    render(SearchBox, { props: { searchEngine: setting, cacheSearchEngineIcons: true } })
+    await fireEvent.click(engineButton())
+
+    const image = screen.getByRole('option', { name: /Google/ }).querySelector('img')
+    expect(image?.getAttribute('src')).toBe(signedIcon)
+  })
+
+  it('传输路径切换不会重试已经失败的图标', async () => {
+    const setting = engineSetting({ engines: [
+      { name: 'Google', icon: 'https://google.example/icon.svg', url_template: 'https://www.google.com/search?q={q}' },
+      { name: 'Bing', icon: '', url_template: 'https://www.bing.com/search?q={q}' },
+    ] })
+    const { rerender } = render(SearchBox, { props: { searchEngine: setting, cacheSearchEngineIcons: false } })
+    await fireEvent.click(engineButton())
+    const image = screen.getByRole('option', { name: /Google/ }).querySelector('img') as HTMLImageElement
+    await fireEvent.error(image)
+
+    await rerender({ searchEngine: setting, cacheSearchEngineIcons: true })
+
+    const option = screen.getByRole('option', { name: /Google/ })
+    expect(option.querySelector('img')).toBeNull()
+    expect(option.querySelector('.search-engine-icon-fallback')?.textContent).toBe('G')
+  })
 })

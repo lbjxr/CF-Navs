@@ -5,7 +5,6 @@ import { CATEGORY_LIST_SQL } from './sql'
 import { sortRowsByIds } from './sort'
 import { ensureSchema } from './schema'
 import { decodeVersionedIcon, iconContentRevision } from '../iconRevision'
-import { withSchemaRetry } from './schema'
 import { Mutation, chunkIds, commitMutation, placeholders, type MutationReceipt } from './mutation'
 
 // Mutation consumers immediately replace their local entity. Return its current
@@ -29,25 +28,6 @@ export async function getCategory(db: D1Database, id: number): Promise<Category 
     .prepare('SELECT id, parent_id, title, icon, icon_blob, is_private, sort, created_at FROM categories WHERE id = ?')
     .bind(id)
     .first<Category>()
-}
-
-export interface CategoryIconData { icon: string | null; icon_blob: string | null; icon_revision: string | null; icon_write_epoch: number; dataset_epoch: string }
-const CATEGORY_ICON_FIELDS = `icon, icon_blob, icon_revision, icon_write_epoch,
-  (SELECT json_extract(value, '$') FROM settings WHERE key = 'icon_dataset_epoch') AS dataset_epoch`
-export async function getCategoryIconData(db: D1Database, id: number): Promise<CategoryIconData | null> {
-  return withSchemaRetry(db, async () => db.prepare(`SELECT ${CATEGORY_ICON_FIELDS} FROM categories WHERE id = ?`).bind(id).first<CategoryIconData>())
-}
-export async function setCategoryIconBlob(db: D1Database, id: number, blob: string, expected: CategoryIconData): Promise<boolean> {
-  const image = decodeVersionedIcon(blob)
-  if (!image) return false
-  const revision = await iconContentRevision(image)
-  return withSchemaRetry(db, async () => {
-    const result = await db.prepare(`UPDATE categories SET icon_blob = ?, icon_revision = ?, icon_write_epoch = icon_write_epoch + 1
-      WHERE id = ? AND icon IS ? AND icon_write_epoch = ? AND icon_revision IS ?
-        AND (SELECT json_extract(value, '$') FROM settings WHERE key = 'icon_dataset_epoch') = ?`)
-      .bind(blob, revision, id, expected.icon, expected.icon_write_epoch, expected.icon_revision, expected.dataset_epoch).run()
-    return (result.meta.changes ?? 0) === 1
-  })
 }
 
 /**
@@ -143,34 +123,25 @@ export async function updateCategory(
   const inline = nextIcon ? decodeVersionedIcon(nextIcon) : null
   const revision = inline ? await iconContentRevision(inline) : null
 
-  if (parentId === current.parent_id) {
-    if (req.is_private === undefined) {
-      return await commitCategoryUpdate(db, id, receipt, db
-        .prepare(
-          `UPDATE categories SET title = ?, icon_blob = CASE WHEN icon IS ? THEN icon_blob ELSE NULL END, icon_revision = CASE WHEN icon IS ? THEN COALESCE(icon_revision, ?) ELSE ? END, icon_write_epoch = icon_write_epoch + CASE WHEN icon IS ? THEN 0 ELSE 1 END, icon = ? WHERE id = ? RETURNING ${CATEGORY_WRITE_RESULT_FIELDS}`,
-        )
-        .bind(req.title, nextIcon, nextIcon, revision, revision, nextIcon, nextIcon, id))
-    }
-
-    return await commitCategoryUpdate(db, id, receipt, db
-      .prepare(
-        `UPDATE categories SET title = ?, icon_blob = CASE WHEN icon IS ? THEN icon_blob ELSE NULL END, icon_revision = CASE WHEN icon IS ? THEN COALESCE(icon_revision, ?) ELSE ? END, icon_write_epoch = icon_write_epoch + CASE WHEN icon IS ? THEN 0 ELSE 1 END, icon = ?, is_private = COALESCE(?, is_private) WHERE id = ? RETURNING ${CATEGORY_WRITE_RESULT_FIELDS}`,
-      )
-      .bind(req.title, nextIcon, nextIcon, revision, revision, nextIcon, nextIcon, req.is_private === undefined ? null : (req.is_private === true ? 1 : 0), id))
+  const fields = [
+    'title = ?',
+    'icon_blob = CASE WHEN icon IS ? THEN icon_blob ELSE NULL END',
+    'icon_revision = CASE WHEN icon IS ? THEN COALESCE(icon_revision, ?) ELSE ? END',
+    'icon_write_epoch = icon_write_epoch + CASE WHEN icon IS ? THEN 0 ELSE 1 END',
+    'icon = ?',
+  ]
+  const params: Array<string | number | null> = [req.title, nextIcon, nextIcon, revision, revision, nextIcon, nextIcon]
+  if (req.is_private !== undefined) {
+    fields.push('is_private = ?')
+    params.push(req.is_private === true ? 1 : 0)
   }
-
+  if (parentId !== current.parent_id) {
+    fields.push('parent_id = ?', 'sort = (SELECT COALESCE(MAX(sort), -1) + 1 FROM categories WHERE parent_id IS ? AND id <> ?)')
+    params.push(parentId, parentId, id)
+  }
   return await commitCategoryUpdate(db, id, receipt, db
-    .prepare(
-      `UPDATE categories
-       SET parent_id = ?, title = ?, icon_blob = CASE WHEN icon IS ? THEN icon_blob ELSE NULL END,
-           icon_revision = CASE WHEN icon IS ? THEN COALESCE(icon_revision, ?) ELSE ? END,
-           icon_write_epoch = icon_write_epoch + CASE WHEN icon IS ? THEN 0 ELSE 1 END,
-           icon = ?, is_private = COALESCE(?, is_private),
-           sort = (SELECT COALESCE(MAX(sort), -1) + 1 FROM categories WHERE parent_id IS ? AND id <> ?)
-       WHERE id = ?
-       RETURNING ${CATEGORY_WRITE_RESULT_FIELDS}`,
-    )
-    .bind(parentId, req.title, nextIcon, nextIcon, revision, revision, nextIcon, nextIcon, req.is_private === undefined ? null : (req.is_private === true ? 1 : 0), parentId, id, id))
+    .prepare(`UPDATE categories SET ${fields.join(', ')} WHERE id = ? RETURNING ${CATEGORY_WRITE_RESULT_FIELDS}`)
+    .bind(...params, id))
 }
 
 // 版本写入放在 UPDATE 之后：改图标会触发 category_icon_publish 写入随机版本，末尾这条

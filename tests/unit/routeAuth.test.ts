@@ -43,6 +43,7 @@ const EXPECTED_PUBLIC_ROUTES = [
   'GET /data/version',
   'GET /icon/:id',
   'GET /iconify/:prefix/:name',
+  'GET /search-engine-icon',
   'GET /install/status',
   'GET /public/data',
   'OPTIONS /browser-sync/bookmarks',

@@ -29,6 +29,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Product source includes new files and JSON data; tests/docs/build output stay outside the budget.
+      - name: Source size budget
+        run: npm run check:source
+
       # ESLint（eslint.config.js）：worker/、src/、shared/、tests/、scripts/，不含格式化规则。
       - name: Lint
         run: npm run lint

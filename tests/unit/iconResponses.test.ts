@@ -1,5 +1,31 @@
-import { describe, expect, it } from 'vitest'
-import { iconCacheKey } from '../../worker/lib/iconResponses'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cacheResponse, iconCacheKey } from '../../worker/lib/iconResponses'
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('icon response cache publication', () => {
+  it('returns the same response and schedules only a cloned public body for storage', async () => {
+    const put = vi.fn(async (_request: Request, _response: Response) => undefined)
+    vi.stubGlobal('caches', { default: { put } })
+    const pending: Promise<unknown>[] = []
+    const context = { executionCtx: { waitUntil: (promise: Promise<unknown>) => pending.push(promise) } }
+    const request = new Request('https://nav.example.com/api/icon/1')
+    const response = new Response('synthetic icon')
+    expect(cacheResponse(context, request, response)).toBe(response)
+    expect(pending).toHaveLength(1)
+    expect(put).toHaveBeenCalledWith(request, expect.any(Response))
+    await Promise.all(pending)
+    expect(await put.mock.calls[0]![1]!.text()).toBe('synthetic icon')
+    expect(await response.text()).toBe('synthetic icon')
+  })
+
+  it('does not access the shared cache or schedule writes for an authorized private response', () => {
+    const waitUntil = vi.fn()
+    const response = new Response('synthetic private icon')
+    expect(cacheResponse({ executionCtx: { waitUntil } }, null, response)).toBe(response)
+    expect(waitUntil).not.toHaveBeenCalled()
+  })
+})
 
 describe('icon proxy cache key', () => {
   function key(url: string) {

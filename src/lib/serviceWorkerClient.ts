@@ -7,11 +7,56 @@ const PRECACHE_ASSET_PREFIX = '/assets/'
 const PRECACHE_LIMIT = 50
 
 export type PrecacheMessage = { type: 'precache-assets'; urls: string[] }
+export type SearchEngineIconCacheMessage = { type: 'search-engine-icons'; urls: string[] }
 
-// 从本次文档实际加载过的资源里挑出构建产物。
-//
-// 为什么不用写死的清单：/assets/* 文件名带 hash，每次构建都变，写死会立刻失效，
-// 而生成清单要引入构建插件。读 performance 条目既准确又零构建成本。
+const SENSITIVE_QUERY_KEY = /^(?:key|token|access_token|auth|authorization|signature|sig|credential|password|code|x-amz-.+|x-goog-.+)$/i
+
+export function createSearchEngineIconCacheMessage(iconUrls: readonly string[], origin: string): SearchEngineIconCacheMessage | null {
+  if (!origin) return null
+  const urls = [...new Set(iconUrls)].filter((value) => {
+    try {
+      const url = new URL(value)
+      const iconUrl = new URL(url.searchParams.get('url') ?? '')
+      const hasCredentials = Boolean(url.username || url.password || url.hash || iconUrl.username || iconUrl.password || iconUrl.hash ||
+        [...url.searchParams.keys(), ...iconUrl.searchParams.keys()].some((key) => SENSITIVE_QUERY_KEY.test(key)))
+      return url.origin === origin && url.pathname === '/api/search-engine-icon' &&
+        [...url.searchParams.keys()].length === 1 && iconUrl.protocol === 'https:' && !hasCredentials
+    } catch {
+      return false
+    }
+  }).slice(0, 8)
+  return { type: 'search-engine-icons', urls }
+}
+
+export function updateSearchEngineIconCache(
+  container: { controller?: { postMessage: (message: unknown, transfer: Transferable[]) => void } | null },
+  iconUrls: readonly string[],
+  origin: string,
+): Promise<boolean> {
+  const message = createSearchEngineIconCacheMessage(iconUrls, origin)
+  const controller = container.controller
+  if (!message || !controller || typeof MessageChannel === 'undefined') return Promise.resolve(false)
+
+  return new Promise((resolve) => {
+    const channel = new MessageChannel()
+    const timeout = setTimeout(() => finish(false), 2000)
+    const finish = (ready: boolean) => {
+      clearTimeout(timeout)
+      channel.port1.close()
+      resolve(ready)
+    }
+    channel.port1.onmessage = (event: MessageEvent<{ type?: unknown; ready?: unknown }>) => {
+      finish(event.data?.type === 'search-engine-icons-ready' && event.data.ready === true)
+    }
+    try {
+      controller.postMessage(message, [channel.port2])
+    } catch {
+      finish(false)
+    }
+  })
+}
+
+// 为首访期间用到的额外构建资源补缓存。构建 JS/CSS 由 Worker 从清单完整预缓存。
 export function collectPrecacheAssetUrls(
   timeline: Pick<Performance, 'getEntriesByType'>,
   origin = typeof location === 'undefined' ? '' : location.origin,
@@ -52,7 +97,7 @@ type ServiceWorkerContainerLike = {
 
 // 单独暴露、供页面在模块加载时同步调用。
 //
-// SW 的 shell-updated 消息在导航后台重校验完成时发出，可能早于 window load。
+// SW 在新版外壳可以从缓存读取时发出 shell-updated，可能早于 window load。
 // 把监听绑定拖到 registerServiceWorker（跑在 load 里）就会漏掉这条消息，提示不弹。
 // 分离后监听在脚本求值阶段就挂上，赢下大部分竞态窗口。
 export function listenForShellUpdate(
@@ -79,9 +124,7 @@ export async function registerServiceWorker(
   const message = createPrecacheMessage(getAssetUrls())
   if (!message) return
 
-  // 首次访问时 controller 还是 null（SW 尚未接管），此时用 registration.active。
-  // 正是这一次最需要预热：SW 拦不到当次的 JS/CSS 请求，不主动送清单的话
-  // Cache Storage 里一个构建产物都不会有。
+  // 首次访问未被接管期间，尝试将额外分块交给已激活的 Worker。
   const target = container.controller ?? registration.active ?? null
   target?.postMessage(message)
 }

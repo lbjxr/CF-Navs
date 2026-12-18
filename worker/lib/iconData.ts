@@ -201,6 +201,8 @@ export function iconBytesToResponse(icon: FetchedIcon, cacheControl: string): Re
   })
 }
 
+export const MAX_ICON_RESPONSE_BYTES = MAX_ICON_SIZE
+
 export function iconBytesToDataUri(icon: FetchedIcon): string {
   return `data:${icon.contentType};base64,${bytesToBase64(icon.bytes)}`
 }

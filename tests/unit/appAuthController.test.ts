@@ -1,76 +1,121 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
-  applyAuthUIRegion,
+  createAuthController,
   createAuthViewIntent,
-  getAuthResetMask,
   logoutRevocationWarning,
-  targetAfterLoginClose,
-  targetAfterLoginOpen,
-  targetAfterLoginSuccess,
-  targetAfterLogout,
-  targetAfterPasswordChange,
+  type AuthControllerDeps,
 } from '../../src/lib/appAuthController'
+import { createSettingsController, type SettingsControllerDeps } from '../../src/lib/appSettingsController'
+import type { AppView } from '../../src/lib/appNavigation'
 
-describe('targetAfterLoginOpen', () => {
-  it('on public site: opens modal without changing view', () => {
-    const result = targetAfterLoginOpen(true, 'home')
-    expect(result.loginModalOpen).toBe(true)
-    expect(result.currentView).toBeNull()
+function host(publicMode: boolean | undefined, currentView: AppView = 'home') {
+  const state = { loginModalOpen: false, currentView }
+  let loggedIn = false
+  const deps: AuthControllerDeps = {
+    authViewIntent: createAuthViewIntent(),
+    authStore: {
+      login: vi.fn(async () => { loggedIn = true }),
+      logout: vi.fn(async () => { loggedIn = false; return { revoked: true } as const }),
+      resetError: vi.fn(),
+    },
+    isLoggedIn: () => loggedIn,
+    isAdminPath: () => false,
+    getCanSeeHome: () => Boolean(publicMode || loggedIn),
+    getPublicMode: () => publicMode,
+    readAdminState: () => ({ loaded: true, data: { settings: null } }),
+    setSession: (session) => { loggedIn = Boolean(session) },
+    resetAdminData: vi.fn(),
+    clearCachedAdminData: vi.fn(async () => {}),
+    refreshLoggedInData: vi.fn(async () => {}),
+    confirmLoggedInDataAfterLocalMutation: vi.fn(async () => {}),
+    refreshPublicData: vi.fn(async () => {}),
+    applyConfigFromSettings: vi.fn(),
+    ensureLazyComponent: vi.fn(async () => {}),
+    replacePath: vi.fn(),
+    enterRecover: vi.fn(),
+    resetCategories: vi.fn(),
+    resetSettings: vi.fn(),
+    resetBookmarks: vi.fn(),
+    setRootError: vi.fn(),
+    setLoginModalOpen: vi.fn((open) => { state.loginModalOpen = open }),
+    setCurrentView: vi.fn((view) => { state.currentView = view }),
+  }
+  return { state, deps, controller: createAuthController(deps) }
+}
+
+describe('opening login through the auth controller', () => {
+  it('on public site: opens modal without changing view', async () => {
+    const { controller, state, deps } = host(true)
+    await controller.openLogin()
+    expect(state.loginModalOpen).toBe(true)
+    expect(state.currentView).toBe('home')
+    expect(deps.setCurrentView).not.toHaveBeenCalled()
   })
 
-  it('on private site: opens modal and forces login view', () => {
-    const result = targetAfterLoginOpen(false, 'home')
-    expect(result.loginModalOpen).toBe(true)
-    expect(result.currentView).toBe('login')
+  it('on private site: opens modal and forces login view', async () => {
+    const { controller, state } = host(false)
+    await controller.openLogin()
+    expect(state.loginModalOpen).toBe(true)
+    expect(state.currentView).toBe('login')
   })
 
-  it('preserves currentView when canSeeHome is true', () => {
-    const result = targetAfterLoginOpen(true, 'admin')
-    expect(result.loginModalOpen).toBe(true)
-    expect(result.currentView).toBeNull()
+  it('preserves currentView when canSeeHome is true', async () => {
+    const { controller, state, deps } = host(true, 'admin')
+    await controller.openLogin()
+    expect(state.loginModalOpen).toBe(true)
+    expect(state.currentView).toBe('admin')
+    expect(deps.setCurrentView).not.toHaveBeenCalled()
   })
 })
 
-describe('targetAfterLoginClose', () => {
-  it('on public site: closes modal, no view change', () => {
-    const result = targetAfterLoginClose(true)
-    expect(result.loginModalOpen).toBe(false)
-    expect(result.currentView).toBeNull()
+describe('closing login through the auth controller', () => {
+  it('on public site: closes modal, no view change', async () => {
+    const { controller, state, deps } = host(true)
+    state.loginModalOpen = true
+    await controller.closeLogin()
+    expect(state.loginModalOpen).toBe(false)
+    expect(deps.setCurrentView).not.toHaveBeenCalled()
   })
 
-  it('on private site: keeps modal open and forces login', () => {
-    const result = targetAfterLoginClose(false)
-    expect(result.loginModalOpen).toBe(true)
-    expect(result.currentView).toBe('login')
-  })
-})
-
-describe('targetAfterLoginSuccess', () => {
-  it('closes modal and navigates to home', () => {
-    const result = targetAfterLoginSuccess()
-    expect(result.loginModalOpen).toBe(false)
-    expect(result.currentView).toBe('home')
+  it('on private site: keeps modal open and forces login', async () => {
+    const { controller, state } = host(false)
+    await controller.closeLogin()
+    expect(state.loginModalOpen).toBe(true)
+    expect(state.currentView).toBe('login')
   })
 })
 
-describe('targetAfterLogout', () => {
-  it('public mode enabled: lands on home without login modal', () => {
-    const result = targetAfterLogout(true)
-    expect(result.loginModalOpen).toBe(false)
-    expect(result.currentView).toBe('home')
+describe('successful login through the auth controller', () => {
+  it('closes modal and navigates to home', async () => {
+    const { controller, state } = host(false, 'login')
+    state.loginModalOpen = true
+    await controller.login({ username: 'synthetic-admin', password: 'synthetic-password' })
+    expect(state.loginModalOpen).toBe(false)
+    expect(state.currentView).toBe('home')
+  })
+})
+
+describe('logout through the auth controller', () => {
+  it('public mode enabled: lands on home without login modal', async () => {
+    const { controller, state } = host(true, 'admin')
+    await controller.logout()
+    expect(state.loginModalOpen).toBe(false)
+    expect(state.currentView).toBe('home')
   })
 
-  it('public mode disabled: lands on login view with modal open', () => {
-    const result = targetAfterLogout(false)
-    expect(result.loginModalOpen).toBe(true)
-    expect(result.currentView).toBe('login')
+  it('public mode disabled: lands on login view with modal open', async () => {
+    const { controller, state } = host(false, 'admin')
+    await controller.logout()
+    expect(state.loginModalOpen).toBe(true)
+    expect(state.currentView).toBe('login')
   })
 
-  it('public mode unknown (undefined): defaults to home (public assumption), no modal', () => {
-   const result = targetAfterLogout(undefined)
-    expect(result.loginModalOpen).toBe(false)
-    expect(result.currentView).toBe('home')
- })
+  it('public mode unknown (undefined): defaults to home (public assumption), no modal', async () => {
+    const { controller, state } = host(undefined, 'admin')
+    await controller.logout()
+    expect(state.loginModalOpen).toBe(false)
+    expect(state.currentView).toBe('home')
+  })
 })
 
 describe('logoutRevocationWarning', () => {
@@ -104,36 +149,52 @@ describe('logoutRevocationWarning', () => {
   })
 })
 
-describe('targetAfterPasswordChange', () => {
-  it('opens login modal and forces login view', () => {
-    const result = targetAfterPasswordChange()
-    expect(result.loginModalOpen).toBe(true)
-    expect(result.currentView).toBe('login')
+describe('password change through the settings controller', () => {
+  it('opens login modal and forces login view', async () => {
+    const { state, deps: authDeps } = host(true, 'admin')
+    const deps: SettingsControllerDeps = {
+      ...authDeps,
+      onChange: vi.fn(),
+      api: { settings: { update: vi.fn() }, auth: { changePassword: vi.fn(async () => null) } },
+      getAdminData: () => ({ categories: [], bookmarks: [], settings: null }),
+      requestConfirmation: vi.fn(async () => true),
+      applyLocalSettings: vi.fn(async () => {}),
+      applyLoggedInData: vi.fn(),
+      persistCurrentAdminData: vi.fn(async () => {}),
+      refreshAdminDataAfterMutation: vi.fn(async () => {}),
+    }
+    await createSettingsController(deps).changePassword({ current_password: 'synthetic-old', new_password: 'synthetic-new' })
+    expect(state.loginModalOpen).toBe(true)
+    expect(state.currentView).toBe('login')
   })
 })
 
-describe('getAuthResetMask', () => {
-  it('returns all true — full reset for auth-changing flows', () => {
-    const mask = getAuthResetMask()
-    expect(mask.resetCategories).toBe(true)
-    expect(mask.resetBookmarks).toBe(true)
-    expect(mask.resetSettings).toBe(true)
-    expect(mask.resetAdminStore).toBe(true)
-    expect(mask.clearAdminCache).toBe(true)
+describe('auth changing reset behavior', () => {
+  it('resets every editor, admin data and private snapshot through logout', async () => {
+    const { controller, deps } = host(true, 'admin')
+    await controller.logout()
+    expect(deps.resetCategories).toHaveBeenCalledOnce()
+    expect(deps.resetBookmarks).toHaveBeenCalledOnce()
+    expect(deps.resetSettings).toHaveBeenCalledOnce()
+    expect(deps.resetAdminData).toHaveBeenCalledOnce()
+    expect(deps.clearCachedAdminData).toHaveBeenCalledOnce()
   })
 })
 
-describe('applyAuthUIRegion', () => {
-  it('returns loginModalOpen and currentView when both set', () => {
-    const result = applyAuthUIRegion({ loginModalOpen: false, currentView: 'home' })
-    expect(result.loginModalOpen).toBe(false)
-    expect(result.currentView).toBe('home')
+describe('auth controller UI writes', () => {
+  it('writes both modal and destination when login completes', async () => {
+    const { controller, state, deps } = host(true, 'login')
+    state.loginModalOpen = true
+    await controller.login({ username: 'synthetic-admin', password: 'synthetic-password' })
+    expect(deps.setLoginModalOpen).toHaveBeenCalledWith(false)
+    expect(deps.setCurrentView).toHaveBeenCalledWith('home')
   })
 
-  it('omits currentView when region has null currentView', () => {
-    const result = applyAuthUIRegion({ loginModalOpen: true, currentView: null })
-    expect(result.loginModalOpen).toBe(true)
-    expect(result).not.toHaveProperty('currentView')
+  it('leaves the destination untouched when opening a public login modal', async () => {
+    const { controller, deps } = host(true)
+    await controller.openLogin()
+    expect(deps.setLoginModalOpen).toHaveBeenCalledWith(true)
+    expect(deps.setCurrentView).not.toHaveBeenCalled()
   })
 })
 

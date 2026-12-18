@@ -18,15 +18,24 @@ function compareCategories(a: CategorySelectSource, b: CategorySelectSource): nu
 }
 
 export function buildCategoryTreeOptions(categories: CategorySelectSource[]): CategoryTreeOption[] {
-  const roots = categories
-    .filter((category) => category.parent_id == null)
-    .sort(compareCategories)
+  const roots: CategorySelectSource[] = []
+  const childrenByParent = new Map<number, CategorySelectSource[]>()
+  for (const category of categories) {
+    if (category.parent_id == null) roots.push(category)
+    const parentId = Number(category.parent_id)
+    // Map 会匹配 NaN 键，而原有的数值相等判断不会。
+    if (Number.isNaN(parentId)) continue
+    const children = childrenByParent.get(parentId) ?? []
+    children.push(category)
+    childrenByParent.set(parentId, children)
+  }
+  roots.sort(compareCategories)
 
   return roots.map((root) => ({
     id: root.id,
     title: root.title,
-    children: categories
-      .filter((category) => Number(category.parent_id) === Number(root.id))
+    children: (childrenByParent.get(Number(root.id)) ?? [])
+      .slice()
       .sort(compareCategories)
       .map((child) => ({
         id: child.id,

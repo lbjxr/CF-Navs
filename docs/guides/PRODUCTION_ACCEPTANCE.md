@@ -90,13 +90,13 @@ npm run perf:audit
 | `precache-holds-entry-bundle` | PROB-13 L3 | `cf-navs-v*` 里同时有 `assets/index-*.js` 与 `.css` |
 | `second-visit-served-by-service-worker` | PROB-13 L3 | 二访存在 `fromServiceWorker` 的响应 |
 | `offline-navigation-renders-shell` | PROB-13 L4 | CDP 置离线后仍能渲染首页 |
-| `cache-storage-within-budget` | PROB-23 | Cache Storage 总量 ≤ 5 MiB |
+| `cache-storage-within-budget` | PROB-23 | Cache Storage 总量 ≤ 5 MiB（含搜索引擎图标缓存） |
 | `home-images-not-broken` | PROB-23 | 无 `naturalWidth === 0` 的已加载图片 |
 | `anonymous-admin-data-denied` | PROB-20c | 匿名 `/api/admin/data` 得到 401 或 `code=1001` |
 | `prob38-public-to-private-same-url` | PROB-38 | 公开图标匿名预热后改为私密，使用同一 `v` 的匿名请求不得返回旧真实正文，必须为 `no-store` identity-free fallback |
 | `prob38-ancestor-privacy-flip` | PROB-38 | 公开祖先→私密、私密祖先→公开分别验证深层 bookmark/category-icon 的拒绝与恢复 |
 | `prob38-orphan-cycle-fail-closed` | PROB-38 | 缺失父级、孤儿分类和循环分类的 bookmark/category-icon 匿名请求均 `no-store` fallback |
-| `prob38-sw-cache-migration` | PROB-38 | 新 SW 激活后旧 `cf-navs-v*` runtime cache 删除，`/api/category-icon/*` 不进入 Cache Storage |
+| `prob38-sw-cache-migration` | PROB-38 | 新 SW 激活后旧 runtime 的 HTML、图标和 API 数据清除，`/api/category-icon/*` 不进入 Cache Storage；正常归档后删除旧 cache，归档失败时只允许保留上一代最多 50 个 hashed JS/CSS |
 | `export-control-restores-test-target` | PROB-13 | 主动切到本轮自建空标签，测量前激活原测试页，防止后台 requestAnimationFrame 永久等待；精确清理额外标签 |
 | `partial-export-rejects-empty-selection` | PROB-14 | 清空真实分类选择后，导出按钮禁用 |
 | `partial-export-child-with-parent-no-settings` | PROB-14 | 实际下载只含所选非空子分类、必要父分类及该子分类的全部书签，设置为 `null` |
@@ -133,7 +133,7 @@ PROB-14 还要求至少有一个带书签的二级分类，并有不属于该子
 | 条目 | 环境或副作用边界 |
 | --- | --- |
 | PROB-13 `U1–U4` 的 iOS 输入放大 | iOS Safari 在计算后字号 < 16px 时自动放大页面。这是 iOS Safari 独有行为，桌面 Chrome 的移动仿真不复现 —— 必须真实 iPhone |
-| PROB-13 `L4` 的「已检测到新版本」提示 | 需要连续两次真实部署，第二次部署后旧页面才会收到 SW 更新事件 |
+| PROB-13 `L4` 的「已检测到新版本」提示 | 需要连续部署两个入口不同的构建，并用第一版预热完整缓存。第二版资源等待或失败时，正常刷新仍能打开第一版并点击书签。等新版 HTML 和全部构建 JS/CSS 缓存后才出现提示，再正常刷新进入第二版；仍打开的旧页面首次进入懒加载功能时能读取上一代资源。 |
 | PROB-13 `S3` 自定义 JS | 要写入 `custom_js` 设置才能验证真实执行与 CSP 行为，属 Tier 1 |
 | PROB-13 `S3 导入提示` | 通过真实文件选择控件加载含自定义 JS 的备份，核对 UTF-8 体积、执行风险与换行后取消；可使用浏览器原生文件选择自动化。不得确认覆盖导入，且应核验没有 `/api/import` 请求 |
 | PROB-13 `S4` 当前页弹层 | 需要一个允许被嵌入的站点作为书签目标，取决于实例数据 |
@@ -142,6 +142,8 @@ PROB-14 还要求至少有一个带书签的二级分类，并有不属于该子
 | REQ-08b 13 套预设视觉 | 要逐套写入 `background_preset_id`，属 Tier 1；且「好不好看」需要人眼 |
 | PROB-16 的数值断点 | `820px` 分行 2 行/98px、浮动按钮 `top=18` 这类一次性数值证据，已在台账里明确标为不构成持续回归 |
 | 图标本地优先缓存 v2 | `accept:prod` / `perf:audit` 不检查 IndexedDB 命中；第二次打开零图标请求、改一个图标只重下一张、登出只清私密条目需在授权测试站人工实测 |
+
+**首次迁移旧 Service Worker**：若目标仍运行没有 `BUILD_SHELL` 清单的旧实现，先基于它对应的已验证构建仅应用 SW 与构建清单插件修改，逐字节核对 HTML 和全部 `/assets/*` JS/CSS 与旧构建一致，再发布这个过渡构建。确认完整缓存与接管后，再发布入口不同的新构建并执行上表的双部署验收。旧 Worker 自身仍会提前覆写 HTML，直接混入搜索或其它入口变更不能消除这一窗口。上一代兼容只保留一代最多 50 个构建 JS/CSS，跨越多次升级的旧页面应刷新；可选 manifest/图标请求有 5 秒期限，失败不拒绝完整外壳。
 
 ### 5.1 自定义 JS 与 CSP 专项的复验步骤
 

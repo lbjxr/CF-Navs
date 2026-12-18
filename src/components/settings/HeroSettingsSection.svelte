@@ -1,24 +1,20 @@
 <svelte:options runes />
 
 <script lang="ts">
-  import { tick } from 'svelte'
-  import { cloneSettingsForm, type SettingsFormModel } from '../../lib/settingsForm'
+  import { createSettingsFormSync, type SettingsSectionProps as Props } from './settingsSection'
   import Switch from '../ui/Switch.svelte'
   import Tooltip from '../ui/Tooltip.svelte'
   import Slider from '../ui/Slider.svelte'
 
-  interface Props {
-    /** SettingsPanel 以 `bind:form` 传入；写回字段或整体替换都经 bindable setter 通知父组件。 */
-    form: SettingsFormModel
-    saving?: boolean
-  }
-
   let { form = $bindable(), saving = false }: Props = $props()
 
-  async function syncForm(): Promise<void> {
-    await tick()
-    form = cloneSettingsForm(form)
-  }
+  const toggles = [
+    { key: 'site_title_show', label: '显示站点标题', hint: '' },
+    { key: 'search_box_show', label: '显示搜索框', hint: '' },
+    { key: 'search_engine_selector_show', label: '显示引擎选择器', hint: '关闭后固定使用默认搜索引擎，不展示切换下拉框。' },
+  ] as const
+
+  const syncForm = createSettingsFormSync(() => form, (next) => { form = next })
 
   function setField(key: 'site_title_show' | 'search_box_show' | 'search_engine_selector_show', value: boolean): void {
     form[key] = value
@@ -45,33 +41,18 @@
       />
     </div>
 
-    <div class="field-switch field-toggle">
-      <span class="switch-copy">显示站点标题</span>
-      <Switch
-        checked={form.site_title_show}
-        ariaLabel="显示站点标题"
-        onchange={(checked) => setField('site_title_show', checked)}
-      />
-    </div>
-
-    <div class="field-switch field-toggle">
-      <span class="switch-copy">显示搜索框</span>
-      <Switch
-        checked={form.search_box_show}
-        ariaLabel="显示搜索框"
-        onchange={(checked) => setField('search_box_show', checked)}
-      />
-    </div>
-
-    <div class="field-switch field-toggle" class:disabled={!form.search_box_show}>
-      <span class="switch-copy">显示引擎选择器 <Tooltip text="关闭后固定使用默认搜索引擎，不展示切换下拉框。" /></span>
-      <Switch
-        checked={form.search_engine_selector_show}
-        disabled={saving || !form.search_box_show}
-        ariaLabel="显示引擎选择器"
-        onchange={(checked) => setField('search_engine_selector_show', checked)}
-      />
-    </div>
+    {#each toggles as toggle (toggle.key)}
+      {@const isSelector = toggle.key === 'search_engine_selector_show'}
+      <div class="field-switch field-toggle" class:disabled={isSelector && !form.search_box_show}>
+        <span class="switch-copy">{toggle.label}{#if toggle.hint} <Tooltip text={toggle.hint} />{/if}</span>
+        <Switch
+          checked={form[toggle.key]}
+          disabled={isSelector && (saving || !form.search_box_show)}
+          ariaLabel={toggle.label}
+          onchange={(checked) => setField(toggle.key, checked)}
+        />
+      </div>
+    {/each}
   </div>
 </fieldset>
 
@@ -82,30 +63,6 @@
 
   .field-toggle {
     grid-column: span 4;
-  }
-
-  .field-switch {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    border: 1px solid var(--sp-toggle-border);
-    border-radius: 12px;
-    padding: 13px 15px;
-    background: var(--sp-toggle-bg);
-  }
-
-  .field-switch.disabled {
-    opacity: 0.58;
-  }
-
-  .switch-copy {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--sp-label);
-    font-size: 14px;
-    font-weight: 600;
   }
 
   @media (max-width: 960px) {

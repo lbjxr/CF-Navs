@@ -1,25 +1,15 @@
 <svelte:options runes />
 
 <script lang="ts">
-  import { tick } from 'svelte'
-  import { cloneSettingsForm, type SettingsFormModel } from '../../lib/settingsForm'
+  import { createSettingsFormSync, type SettingsSectionProps as Props } from './settingsSection'
   import Switch from '../ui/Switch.svelte'
   import Tooltip from '../ui/Tooltip.svelte'
   import InputGroup from '../ui/InputGroup.svelte'
   import Slider from '../ui/Slider.svelte'
 
-  interface Props {
-    /** SettingsPanel 以 `bind:form` 传入；写回字段或整体替换都经 bindable setter 通知父组件。 */
-    form: SettingsFormModel
-    saving?: boolean
-  }
-
   let { form = $bindable(), saving = false }: Props = $props()
 
-  async function syncForm(): Promise<void> {
-    await tick()
-    form = cloneSettingsForm(form)
-  }
+  const syncForm = createSettingsFormSync(() => form, (next) => { form = next })
 
   const isLeft = $derived(form.navigation.position === 'left')
   const isTop = $derived(form.navigation.position === 'top')
@@ -174,30 +164,6 @@
   /* 显示位置占整行，两个条件开关成对落在下一行，避免单个开关孤立留白 */
   .navigation-grid > .field {
     grid-column: 1 / -1;
-  }
-
-  .nav-switch-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    border: 1px solid var(--sp-toggle-border);
-    border-radius: 12px;
-    padding: 13px 15px;
-    background: var(--sp-toggle-bg);
-  }
-
-  .nav-switch-row.disabled {
-    opacity: 0.58;
-  }
-
-  .nav-switch-copy {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--sp-label);
-    font-size: 14px;
-    font-weight: 600;
   }
 
   .field-size,

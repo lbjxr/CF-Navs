@@ -293,6 +293,21 @@ export function getAdminSortIds<T extends AdminSortableItem>(items: T[]): Array<
   return items.map((item) => item.id)
 }
 
+/** Count the first visible occurrence of each selected id; filtered-out selections remain selected. */
+export function getAdminSelectedPageCount(
+  items: AdminSortableItem[],
+  selectedIds: ReadonlySet<number>,
+  pageSize = DEFAULT_PAGE_SIZE,
+): number {
+  const pages = new Set<number>()
+  const remaining = new Set(selectedIds)
+  for (let index = 0; index < items.length && remaining.size > 0; index++) {
+    const id = Number(items[index].id)
+    if (!Number.isNaN(id) && remaining.delete(id)) pages.add(Math.floor(index / pageSize) + 1)
+  }
+  return pages.size
+}
+
 export type AdminBookmarkSortField = 'title' | 'category' | 'url' | 'open_method'
 export type AdminBookmarkSortDirection = 'asc' | 'desc' | null
 
@@ -340,16 +355,38 @@ function compareHost(a: ReturnType<typeof hostKey>, b: ReturnType<typeof hostKey
   return a.port - b.port
 }
 
+function createAdminBookmarkFieldComparator(
+  field: AdminBookmarkSortField,
+  categories: AdminCategorySummary[],
+  direction = 1,
+  bookmarks: AdminBookmarkSummary[] = [],
+): (a: AdminBookmarkSummary, b: AdminBookmarkSummary) => number {
+  if (field === 'url') {
+    const keys = new Map(bookmarks.map((bookmark) => [bookmark, hostKey(bookmark.url)]))
+    return (a, b) => {
+      const left = keys.get(a) ?? hostKey(a.url)
+      const right = keys.get(b) ?? hostKey(b.url)
+      // Invalid URLs stay last in both directions, matching the existing table contract.
+      if (left.valid !== right.valid) return left.valid ? -1 : 1
+      return compareHost(left, right) * direction
+    }
+  }
+  if (field === 'open_method') return (a, b) => (Number(a.open_method === 'same_tab' ? 2 : a.open_method === 'modal' ? 3 : 1) - Number(b.open_method === 'same_tab' ? 2 : b.open_method === 'modal' ? 3 : 1)) * direction
+  const compareText = new Intl.Collator('zh-CN', field === 'title' ? { sensitivity: 'base' } : undefined).compare
+  if (field === 'category') {
+    const titles = getAdminCategoryPathMap(categories)
+    return (a, b) => compareText(titles.get(a.category_id) ?? '未分类', titles.get(b.category_id) ?? '未分类') * direction
+  }
+  return (a, b) => compareText(a.title, b.title) * direction
+}
+
 export function compareAdminBookmarkField(
   a: AdminBookmarkSummary,
   b: AdminBookmarkSummary,
   field: AdminBookmarkSortField,
   categories: AdminCategorySummary[] = [],
 ): number {
-  if (field === 'url') return compareHost(hostKey(a.url), hostKey(b.url))
-  if (field === 'category') return getAdminCategoryTitle(categories, a.category_id).localeCompare(getAdminCategoryTitle(categories, b.category_id), 'zh-CN')
-  if (field === 'open_method') return Number(a.open_method === 'same_tab' ? 2 : a.open_method === 'modal' ? 3 : 1) - Number(b.open_method === 'same_tab' ? 2 : b.open_method === 'modal' ? 3 : 1)
-  return a.title.localeCompare(b.title, 'zh-CN', { sensitivity: 'base' })
+  return createAdminBookmarkFieldComparator(field, categories)(a, b)
 }
 
 export function sortAdminBookmarks(
@@ -358,17 +395,7 @@ export function sortAdminBookmarks(
   categories: AdminCategorySummary[] = [],
 ): AdminBookmarkSummary[] {
   if (!state.field || !state.direction) return bookmarks
-  const direction = state.direction === 'asc' ? 1 : -1
-  return bookmarks
-    .map((bookmark, index) => ({ bookmark, index }))
-    .sort((a, b) => {
-      if (state.field === 'url') {
-        const left = hostKey(a.bookmark.url)
-        const right = hostKey(b.bookmark.url)
-        if (left.valid !== right.valid) return left.valid ? -1 : 1
-        return compareHost(left, right) * direction || a.index - b.index
-      }
-      return compareAdminBookmarkField(a.bookmark, b.bookmark, state.field!, categories) * direction || a.index - b.index
-    })
-    .map(({ bookmark }) => bookmark)
+  const compare = createAdminBookmarkFieldComparator(state.field, categories, state.direction === 'asc' ? 1 : -1, bookmarks)
+  // Supported runtimes have stable Array.sort; only the copy is needed to protect the caller's order.
+  return [...bookmarks].sort(compare)
 }

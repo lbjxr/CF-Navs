@@ -3,8 +3,9 @@ import type { IconifyCandidate } from '../../shared/types'
 import {
   ICONIFY_SEARCH_DEBOUNCE_MS,
   createBookmarkIconifySearchState,
-  deriveBookmarkIconifyView,
+  deriveBookmarkIconifyInput,
   initializeBookmarkIconifySelection,
+  isBookmarkIconifySelected,
   resolveBookmarkIconifySearchError,
   resolveBookmarkIconifySearchSuccess,
   scheduleBookmarkIconifyCandidateSearch,
@@ -168,11 +169,15 @@ describe('bookmark Iconify controller', () => {
   })
 
   it('derives preview and selected state from Iconify input', () => {
-    expect(deriveBookmarkIconifyView({
-      iconifyName: 'mdi/home',
-      iconifyUseConfirmed: true,
-      confirmedIconifyName: 'mdi:home',
-    })).toEqual({
+    const input = deriveBookmarkIconifyInput('mdi/home')
+    expect({
+      ...input,
+      iconifySelected: isBookmarkIconifySelected({
+        normalizedIconifyName: input.normalizedIconifyName,
+        iconifyUseConfirmed: true,
+        confirmedIconifyName: 'mdi:home',
+      }),
+    }).toEqual({
       normalizedIconifyName: 'mdi:home',
       iconifySourceUrl: 'https://api.iconify.design/mdi/home.svg',
       iconifyPreviewUrl: '/api/iconify/mdi/home.svg',

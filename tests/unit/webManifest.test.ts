@@ -127,6 +127,59 @@ describe('fetchManifestJson', () => {
     expect(await fetchManifestJson(MANIFEST_URL)).toBeNull()
   })
 
+  it.each([null, ''])('returns null for an absent or empty body: %s', async (body) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body, {
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    expect(await fetchManifestJson(MANIFEST_URL)).toBeNull()
+  })
+
+  it('accepts the exact byte cap and releases the completed stream', async () => {
+    const pad = 'x'.repeat(64 * 1024 - '{"pad":""}'.length)
+    const bytes = new TextEncoder().encode(JSON.stringify({ pad }))
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.subarray(0, 32768))
+        controller.enqueue(bytes.subarray(32768))
+        controller.close()
+      },
+    })
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body, {
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    expect(await fetchManifestJson(MANIFEST_URL)).toEqual({ pad })
+    expect(body.locked).toBe(false)
+  })
+
+  it('cancels and releases a stream as soon as it exceeds the byte cap', async () => {
+    const cancel = vi.fn()
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(64 * 1024 + 1))
+      },
+      cancel,
+    })
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body, {
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    expect(await fetchManifestJson(MANIFEST_URL)).toBeNull()
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(body.locked).toBe(false)
+  })
+
+  it('releases a stream that fails during body reading', async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.error(new Error('stream failed'))
+      },
+    })
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body, {
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    expect(await fetchManifestJson(MANIFEST_URL)).toBeNull()
+    expect(body.locked).toBe(false)
+  })
+
   it('returns null on malformed json', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse('{not json'))
     expect(await fetchManifestJson(MANIFEST_URL)).toBeNull()

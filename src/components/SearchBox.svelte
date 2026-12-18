@@ -4,9 +4,11 @@
   import { onDestroy, tick, untrack } from 'svelte'
   import type { SearchEngineSetting } from '../../shared/types'
   import { getSearchEngineNavigationIndex } from '../lib/searchEnginePicker'
+  import SearchEngineIcon from './SearchEngineIcon.svelte'
 
   interface Props {
     searchEngine?: SearchEngineSetting | null
+    cacheSearchEngineIcons?: boolean
     /** HomeHeroSearch 以 `bind:query` 传入。 */
     query?: string
     showEngineSelector?: boolean
@@ -17,6 +19,7 @@
 
   let {
     searchEngine = null,
+    cacheSearchEngineIcons = true,
     query = $bindable(''),
     showEngineSelector = true,
     preview = false,
@@ -26,6 +29,7 @@
 
   let selectedName = $state('')
   let engineMenuOpen = $state(false)
+  let engineMenuCreated = $state(false)
   let activeIndex = $state(0)
   let engineTrigger: HTMLButtonElement | null = $state(null)
   let engineMenu: HTMLDivElement | null = $state(null)
@@ -127,14 +131,6 @@
     })
   })
 
-  function isIconImage(icon: string | null | undefined): boolean {
-    return /^(https?:\/\/|data:image\/)/i.test(icon?.trim() ?? '')
-  }
-
-  function getEngineIconText(name: string): string {
-    return name.trim().slice(0, 1).toUpperCase() || '?'
-  }
-
   function toggleEngineMenu() {
     if (preview || engines.length <= 1) return
     if (engineMenuOpen) {
@@ -149,6 +145,7 @@
     activeIndex = Math.max(0, engines.findIndex((engine) => engine.name === selectedName))
     activeName = engines[activeIndex].name
     tabbingOut = false
+    engineMenuCreated = true
     engineMenuOpen = true
     void revealEngineOption()
   }
@@ -255,18 +252,14 @@
         onkeyup={handlePickerKeyup}
       >
         <span class="engine-current-icon" aria-hidden="true">
-          {#if currentEngine && isIconImage(currentEngine.icon)}
-            <img src={currentEngine.icon} alt="" loading="lazy" decoding="async" />
-          {:else}
-            <span>{getEngineIconText(currentEngine?.name ?? '')}</span>
-          {/if}
+          <SearchEngineIcon name={currentEngine?.name ?? ''} icon={currentEngine?.icon} useCache={false} />
         </span>
         <span class="engine-current-name">{currentEngine?.name ?? '未配置'}</span>
         <span class="engine-chevron" aria-hidden="true"></span>
       </button>
 
-      {#if engineMenuOpen}
-        <div class="engine-menu" id={engineMenuId} bind:this={engineMenu} role="listbox" aria-label="选择搜索引擎">
+      {#if engineMenuCreated}
+        <div class="engine-menu" id={engineMenuId} bind:this={engineMenu} role="listbox" aria-label="选择搜索引擎" hidden={!engineMenuOpen} aria-hidden={!engineMenuOpen} inert={!engineMenuOpen}>
           {#each engines as engine, index}
             <button
               type="button"
@@ -281,11 +274,7 @@
               onfocus={() => handleOptionFocus(index)}
             >
               <span class="engine-menu-icon" aria-hidden="true">
-                {#if isIconImage(engine.icon)}
-                  <img src={engine.icon} alt="" loading="lazy" decoding="async" />
-                {:else}
-                  {getEngineIconText(engine.name)}
-                {/if}
+                <SearchEngineIcon name={engine.name} icon={engine.icon} loading="eager" useCache={cacheSearchEngineIcons} />
               </span>
               <span class="engine-menu-name">{engine.name}</span>
             </button>
@@ -440,15 +429,10 @@
       inset 0 1px 0 rgba(255, 255, 255, 0.28);
   }
 
-  .engine-current-icon img,
-  .engine-menu-icon img {
-    width: 1.25rem;
-    height: 1.25rem;
-    object-fit: contain;
-  }
-
   .engine-current-icon,
   .engine-menu-icon {
+    position: relative;
+    overflow: hidden;
     font-size: 0.86rem;
     font-weight: 700;
     line-height: 1;
@@ -508,6 +492,10 @@
       0 18px 38px rgba(15, 23, 42, 0.18),
       0 0 0 1px rgba(255, 255, 255, 0.7) inset;
     backdrop-filter: blur(12px);
+  }
+
+  .engine-menu[hidden] {
+    display: none;
   }
 
   .engine-menu-item {

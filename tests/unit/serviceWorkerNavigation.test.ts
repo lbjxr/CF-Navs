@@ -53,8 +53,7 @@ async function navigate(path: string, entries: Map<string, Response>, offline = 
 
 describe('service worker navigation response compatibility', () => {
   it.each(['/', '/admin', '/index.html'])('serves redirected cached HTML safely for %s', async (path) => {
-    const cachePath = path === '/' || path === '/index.html' ? '/index.html' : path
-    const { response } = await navigate(path, new Map([[cachePath, redirectedShell()]]))
+    const { response } = await navigate(path, new Map([['/index.html', redirectedShell()]]))
     expect(response.redirected).toBe(false)
     expect(response.status).toBe(200)
     expect(response.headers.get('x-shell')).toBe('preserved')

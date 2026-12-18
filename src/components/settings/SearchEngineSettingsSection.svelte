@@ -1,24 +1,18 @@
 <svelte:options runes />
 
 <script lang="ts">
-  import { tick } from 'svelte'
   import { faviconImIcon } from '../../lib/icons'
-  import { cloneSettingsForm, type SettingsFormModel } from '../../lib/settingsForm'
+  import { cloneSettingsForm } from '../../lib/settingsForm'
+  import { createSettingsFormSync, type SettingsSectionProps } from './settingsSection'
   import InputGroup from '../ui/InputGroup.svelte'
 
-  interface Props {
-    /** SettingsPanel 以 `bind:form` 传入；写回字段或整体替换都经 bindable setter 通知父组件。 */
-    form: SettingsFormModel
-    saving?: boolean
+  interface Props extends SettingsSectionProps {
     enginesValid?: boolean
   }
 
   let { form = $bindable(), saving = false, enginesValid = true }: Props = $props()
 
-  async function syncForm(): Promise<void> {
-    await tick()
-    form = cloneSettingsForm(form)
-  }
+  const syncForm = createSettingsFormSync(() => form, (next) => { form = next })
 
   function addEngine(): void {
     form.search_engine.engines = [
