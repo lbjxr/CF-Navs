@@ -319,6 +319,10 @@ CF-Navs/
 
 项目参考了 [Sun-Panel](https://github.com/hslr-s/sun-panel) 的设计思路，部分图标获取逻辑受 [iori-nav](https://github.com/jy02739244/iori-nav) 启发。
 
+[![Powered by 100milionseek](https://100milionseek.top/badge.svg)](https://100milionseek.top/)
+
+感谢 [100milionseek](https://100milionseek.top/) 提供的 Token 支持。
+
 ## Star History
 
 <a href="https://www.star-history.com/?repos=lbjxr%2FCF-Navs&type=date&legend=top-left">
