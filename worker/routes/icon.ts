@@ -7,6 +7,7 @@ import {
   isBookmarkIconAnonymouslyVisibleById,
   isCategoryIconAnonymouslyVisible,
   setIconBlob,
+  getSettingValues,
 } from '../lib/db'
 import {
   dataUriToResponse,
@@ -36,6 +37,8 @@ import { decodeVersionedIcon } from '../lib/iconRevision'
 import { fail, ok } from '../lib/response'
 import type { AppContext } from '../lib/routeHelpers'
 import type { HonoEnv } from '../types'
+import { getSearchEngineIconCacheKey, isCacheableSearchEngineIconResponse, isConfiguredSearchEngineIcon } from '../lib/searchEngineIcon'
+import { MAX_ICON_RESPONSE_BYTES } from '../lib/iconData'
 
 // 公开：图标代理（Iconify 预览、书签/分类对象图标，匿名可见性闸门在各自处理器内）。
 export const iconRoutes = new Hono<HonoEnv>()
@@ -50,6 +53,43 @@ function normalizeCategoryIconUrl(value: string): string | null {
   const [prefix, name] = normalized.split(':')
   return prefix && name ? iconifyUrlFromParams(prefix, name) : null
 }
+
+iconRoutes.get('/search-engine-icon', async (c) => {
+  const requestUrl = new URL(c.req.url)
+  if ([...requestUrl.searchParams.keys()].length !== 1 || !requestUrl.searchParams.has('url')) {
+    return errorIconResponse('invalid search engine icon', 400)
+  }
+  const iconUrl = requestUrl.searchParams.get('url') ?? ''
+  const cacheKey = getSearchEngineIconCacheKey(iconUrl, requestUrl.origin)
+  if (!cacheKey) return errorIconResponse('invalid search engine icon', 400)
+
+  try {
+    // Only public sites may expose configured external icons through this read-only proxy.
+    const settings = await getSettingValues(c.env.DB, ['public_mode', 'search_engine'])
+    if (settings.get('public_mode') !== true || !isConfiguredSearchEngineIcon(settings.get('search_engine'), iconUrl)) {
+      return errorIconResponse('search engine icon unavailable', 404)
+    }
+
+    const cached = await getCachedResponse(cacheKey)
+    if (cached) return cached
+
+    const outcome = await fetchIcon(iconUrl, undefined, MAX_ICON_RESPONSE_BYTES)
+    if (!outcome.ok) return errorIconResponse('search engine icon unavailable', outcome.failure === 'missing' ? 404 : 503)
+
+    const response = iconBytesToResponse(outcome.icon, 'public, max-age=3600, s-maxage=21600, stale-while-revalidate=3600')
+    if (!isCacheableSearchEngineIconResponse(response)) {
+      response.headers.set('Cache-Control', 'no-store')
+      response.headers.set('X-Content-Type-Options', 'nosniff')
+      return response
+    }
+    response.headers.set('X-Content-Type-Options', 'nosniff')
+    response.headers.set('X-Search-Engine-Icon-Cache', 'public')
+    response.headers.set('Cache-Control', 'public, max-age=3600, s-maxage=21600, must-revalidate')
+    return cacheResponse(c, cacheKey, response)
+  } catch {
+    return errorIconResponse('search engine icon unavailable', 503)
+  }
+})
 
 // 后台预览私密对象图标用的短期授权。签名密钥复用 settings.jwt_secret，因此改密码
 // （rotateJwtSecret）会顺带作废全部已签发授权。该端点在 worker/index.ts 上挂

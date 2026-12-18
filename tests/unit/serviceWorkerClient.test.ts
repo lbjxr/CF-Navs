@@ -3,8 +3,10 @@ import { readFileSync } from 'node:fs'
 import {
   collectPrecacheAssetUrls,
   createPrecacheMessage,
+  createSearchEngineIconCacheMessage,
   listenForShellUpdate,
   registerServiceWorker,
+  updateSearchEngineIconCache,
 } from '../../src/lib/serviceWorkerClient'
 
 // 前两组是真行为测试：collectPrecacheAssetUrls / createPrecacheMessage / registerServiceWorker /
@@ -66,6 +68,58 @@ describe('precache asset collection', () => {
       type: 'precache-assets',
       urls: ['/assets/a.js'],
     })
+  })
+})
+
+describe('search engine icon cache readiness', () => {
+  it('waits for the controlling worker to accept the allowlist', async () => {
+    const channels: TestMessageChannel[] = []
+    class TestMessageChannel {
+      port1 = { onmessage: null as ((event: { data?: unknown }) => void) | null, close: vi.fn() }
+      port2 = { close: vi.fn() }
+    }
+    vi.stubGlobal('MessageChannel', class extends TestMessageChannel {
+      constructor() {
+        super()
+        channels.push(this)
+      }
+    })
+    const postMessage = vi.fn(() => {
+      queueMicrotask(() => (channels[0].port1.onmessage as ((event: { data: unknown }) => void) | null)?.({ data: { type: 'search-engine-icons-ready', ready: true } }))
+    })
+    const iconUrl = 'https://nav.example.com/api/search-engine-icon?url=https%3A%2F%2Fengine.example%2Ficon.svg'
+    const ready = updateSearchEngineIconCache({ controller: { postMessage } }, [iconUrl], 'https://nav.example.com')
+
+    expect(createSearchEngineIconCacheMessage([iconUrl], 'https://nav.example.com')).toEqual({
+      type: 'search-engine-icons', urls: [iconUrl],
+    })
+    expect(await ready).toBe(true)
+    expect(postMessage).toHaveBeenCalledWith({ type: 'search-engine-icons', urls: [iconUrl] }, expect.any(Array))
+    expect(channels[0].port1.close).toHaveBeenCalledOnce()
+  })
+
+  it('does not report cache readiness without a controlling worker or a valid allowlist', async () => {
+    expect(await updateSearchEngineIconCache({ controller: null }, [], 'https://nav.example.com')).toBe(false)
+    class TestMessageChannel {
+      port1 = { onmessage: null as ((event: { data?: unknown }) => void) | null, close: vi.fn() }
+      port2 = { close: vi.fn() }
+    }
+    const channels: TestMessageChannel[] = []
+    vi.stubGlobal('MessageChannel', class extends TestMessageChannel {
+      constructor() {
+        super()
+        channels.push({ port1: this.port1, port2: this.port2 })
+      }
+    })
+    const postMessage = vi.fn(() => {
+      queueMicrotask(() => (channels[0].port1.onmessage as ((event: { data: unknown }) => void) | null)?.({ data: { type: 'search-engine-icons-ready', ready: false } }))
+    })
+    const validIconUrl = 'https://nav.example.com/api/search-engine-icon?url=https%3A%2F%2Fengine.example%2Ficon.svg'
+    await expect(updateSearchEngineIconCache({ controller: { postMessage } }, [validIconUrl], 'https://nav.example.com')).resolves.toBe(false)
+    expect(createSearchEngineIconCacheMessage([
+      'https://nav.example.com/api/search-engine-icon?url=http%3A%2F%2Fengine.example%2Ficon.svg',
+      'https://nav.example.com/api/search-engine-icon?url=https%3A%2F%2Fengine.example%2Ficon.svg%3Fx-amz-signature%3Dsecret',
+    ], 'https://nav.example.com')).toEqual({ type: 'search-engine-icons', urls: [] })
   })
 })
 

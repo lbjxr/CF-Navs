@@ -90,7 +90,7 @@ npm run perf:audit
 | `precache-holds-entry-bundle` | PROB-13 L3 | `cf-navs-v*` 里同时有 `assets/index-*.js` 与 `.css` |
 | `second-visit-served-by-service-worker` | PROB-13 L3 | 二访存在 `fromServiceWorker` 的响应 |
 | `offline-navigation-renders-shell` | PROB-13 L4 | CDP 置离线后仍能渲染首页 |
-| `cache-storage-within-budget` | PROB-23 | Cache Storage 总量 ≤ 5 MiB |
+| `cache-storage-within-budget` | PROB-23 | Cache Storage 总量 ≤ 5 MiB（含搜索引擎图标缓存） |
 | `home-images-not-broken` | PROB-23 | 无 `naturalWidth === 0` 的已加载图片 |
 | `anonymous-admin-data-denied` | PROB-20c | 匿名 `/api/admin/data` 得到 401 或 `code=1001` |
 | `prob38-public-to-private-same-url` | PROB-38 | 公开图标匿名预热后改为私密，使用同一 `v` 的匿名请求不得返回旧真实正文，必须为 `no-store` identity-free fallback |

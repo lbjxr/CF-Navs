@@ -21,6 +21,14 @@ const SHELL_NAVIGATIONS = new Set(['/', SHELL_URL, '/admin', '/admin/', '/instal
 const STATIC_FILES = [SHELL_URL, '/manifest.webmanifest', '/icon.ico', '/icon.png']
 const MAX_ICON_CACHE_BYTES = 512 * 1024
 const MAX_PREVIOUS_ASSETS = 50
+const SEARCH_ENGINE_ICON_CACHE = 'cf-navs-search-engine-icons-v1'
+const SEARCH_ENGINE_ICON_CACHE_TTL_MS = 60 * 60 * 1000
+const SEARCH_ENGINE_ICON_MAX_ENTRIES = 8
+const SEARCH_ENGINE_ICON_MAX_BYTES = 8 * 1024
+const SEARCH_ENGINE_ICON_CACHE_MAX_BYTES = 64 * 1024
+const SENSITIVE_SEARCH_ICON_QUERY_KEY = /^(?:key|token|access_token|auth|authorization|signature|sig|credential|password|code|x-amz-.+|x-goog-.+)$/i
+let searchEngineIconCacheWriteTail = Promise.resolve()
+const allowedSearchEngineIconUrls = new Set()
 
 function isBuildAsset(request) {
   const pathname = new URL(
@@ -96,6 +104,119 @@ async function cacheIconResponse(request, response) {
   if (!Number.isSafeInteger(contentLength) || contentLength < 0 || contentLength > MAX_ICON_CACHE_BYTES) return
   const copy = response.clone()
   return caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => undefined)
+}
+
+function isSearchEngineIconRequest(request) {
+  const url = new URL(request.url)
+  if (url.origin !== self.location.origin || url.pathname !== '/api/search-engine-icon' || request.method !== 'GET') return false
+  if ([...url.searchParams.keys()].length !== 1) return false
+
+  try {
+    const iconUrl = new URL(url.searchParams.get('url') ?? '')
+    return iconUrl.protocol === 'https:' && !iconUrl.username && !iconUrl.password && !iconUrl.hash &&
+      ![...iconUrl.searchParams.keys()].some((key) => SENSITIVE_SEARCH_ICON_QUERY_KEY.test(key))
+  } catch {
+    return false
+  }
+}
+
+async function pruneSearchEngineIconCache(cache) {
+  const now = Date.now()
+  const entries = []
+  for (const request of await cache.keys()) {
+    const response = await cache.match(request)
+    const storedAt = Number(response?.headers.get('X-CF-Navs-Search-Icon-Stored-At'))
+    const lengthHeader = response?.headers.get('Content-Length') ?? ''
+    const length = /^\d+$/.test(lengthHeader) ? Number(lengthHeader) : Number.NaN
+    const valid = response?.status === 200 && response.headers.get('X-Search-Engine-Icon-Cache') === 'public' &&
+      Number.isSafeInteger(storedAt) && storedAt > 0 && now >= storedAt && now - storedAt < SEARCH_ENGINE_ICON_CACHE_TTL_MS &&
+      Number.isSafeInteger(length) && length >= 0 && length <= SEARCH_ENGINE_ICON_MAX_BYTES &&
+      (response.headers.get('Content-Type') || '').toLowerCase().startsWith('image/') &&
+      !/(?:^|,)\s*(?:no-store|private)\s*(?:,|$)/i.test(response.headers.get('Cache-Control') || '')
+    let actualLength = Number.NaN
+    if (valid) {
+      try { actualLength = (await response.clone().arrayBuffer()).byteLength } catch { /* unreadable entries are invalid */ }
+    }
+    const integrityValid = valid && actualLength === length
+    if (!integrityValid) {
+      await cache.delete(request)
+      continue
+    }
+    entries.push({ request, storedAt, length })
+  }
+  entries.sort((left, right) => left.storedAt - right.storedAt)
+  let totalBytes = entries.reduce((total, entry) => total + entry.length, 0)
+  while (entries.length > SEARCH_ENGINE_ICON_MAX_ENTRIES || totalBytes > SEARCH_ENGINE_ICON_CACHE_MAX_BYTES) {
+    const oldest = entries.shift()
+    if (!oldest) break
+    totalBytes -= oldest.length
+    await cache.delete(oldest.request)
+  }
+}
+
+async function cacheSearchEngineIcon(request, response) {
+  if (!response.ok || response.type === 'opaque' || response.headers.get('X-Search-Engine-Icon-Cache') !== 'public' ||
+      !allowedSearchEngineIconUrls.has(request.url) ||
+      /(?:^|,)\s*(?:no-store|private)\s*(?:,|$)/i.test(response.headers.get('Cache-Control') || '')) return response
+  const contentType = (response.headers.get('Content-Type') || '').toLowerCase()
+  const contentLength = response.headers.get('Content-Length') || ''
+  const length = /^\d+$/.test(contentLength) ? Number(contentLength) : Number.NaN
+  if (!contentType.startsWith('image/') || !Number.isSafeInteger(length) || length < 0 || length > SEARCH_ENGINE_ICON_MAX_BYTES) return response
+
+  const write = async () => {
+    try {
+      const body = await response.clone().arrayBuffer()
+      if (body.byteLength !== length || body.byteLength > SEARCH_ENGINE_ICON_MAX_BYTES) return
+      const cache = await caches.open(SEARCH_ENGINE_ICON_CACHE)
+      if (!allowedSearchEngineIconUrls.has(request.url)) return
+      const headers = new Headers(response.headers)
+      headers.set('X-CF-Navs-Search-Icon-Stored-At', String(Date.now()))
+      await cache.put(request, new Response(body, { status: 200, headers }))
+      await pruneSearchEngineIconCache(cache)
+    } catch {
+      // Storage errors must not prevent the already-fetched image from rendering.
+    }
+  }
+  const pending = searchEngineIconCacheWriteTail.then(write, write)
+  searchEngineIconCacheWriteTail = pending.catch(() => undefined)
+  await pending
+  return response
+}
+
+async function matchSearchEngineIcon(request) {
+  if (!allowedSearchEngineIconUrls.has(request.url)) return undefined
+  try {
+    const cache = await caches.open(SEARCH_ENGINE_ICON_CACHE)
+    await pruneSearchEngineIconCache(cache)
+    return await cache.match(request)
+  } catch {
+    return undefined
+  }
+}
+
+async function updateSearchEngineIconCache(urls) {
+  const allowed = new Set()
+  for (const value of urls.slice(0, SEARCH_ENGINE_ICON_MAX_ENTRIES)) {
+    try {
+      const request = new Request(value)
+      const url = new URL(request.url)
+      const iconUrl = new URL(url.searchParams.get('url') || '')
+      if (url.origin === self.location.origin && url.pathname === '/api/search-engine-icon' &&
+          [...url.searchParams.keys()].length === 1 && iconUrl.protocol === 'https:' && !iconUrl.username && !iconUrl.password &&
+          !iconUrl.hash && ![...iconUrl.searchParams.keys()].some(key => SENSITIVE_SEARCH_ICON_QUERY_KEY.test(key))) {
+        allowed.add(request.url)
+      }
+    } catch {
+      // Invalid URLs are never admitted to or retained in Cache Storage.
+    }
+  }
+  allowedSearchEngineIconUrls.clear()
+  for (const value of allowed) allowedSearchEngineIconUrls.add(value)
+  const cache = await caches.open(SEARCH_ENGINE_ICON_CACHE)
+  for (const request of await cache.keys()) {
+    if (!allowed.has(request.url)) await cache.delete(request)
+  }
+  await pruneSearchEngineIconCache(cache)
 }
 
 function previousVersionNames(names) {
@@ -307,6 +428,18 @@ async function precacheAsset(cache, url) {
 
 self.addEventListener('message', (event) => {
   const data = event.data
+  if (data?.type === 'search-engine-icons' && Array.isArray(data.urls)) {
+    event.waitUntil(updateSearchEngineIconCache(data.urls).then(() => {
+      const port = event.ports?.[0]
+      port?.postMessage({ type: 'search-engine-icons-ready', ready: true })
+      port?.close()
+    }).catch(() => {
+      const port = event.ports?.[0]
+      port?.postMessage({ type: 'search-engine-icons-ready', ready: false })
+      port?.close()
+    }))
+    return
+  }
   if (!data || data.type !== 'precache-assets' || !Array.isArray(data.urls)) return
   // Optional prefetch work in the old worker can delay activation after a reload.
   if (BUILD_SHELL && (self.registration.installing || self.registration.waiting)) return
@@ -337,6 +470,16 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return
 
   const url = new URL(request.url)
+
+  if (isSearchEngineIconRequest(request)) {
+    const cachedResponse = matchSearchEngineIcon(request)
+    let networkResponse = null
+    const getNetworkResponse = () => networkResponse ||= fetch(request)
+    event.waitUntil(cachedResponse.then((cached) => cached || getNetworkResponse()
+      .then((response) => cacheSearchEngineIcon(request, response.clone()))))
+    event.respondWith(cachedResponse.then((cached) => cached || getNetworkResponse()))
+    return
+  }
 
   const isIconifyAsset =
     url.protocol === 'https:' &&

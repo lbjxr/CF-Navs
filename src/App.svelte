@@ -555,6 +555,7 @@
           categories={publicData?.categories ?? []}
           bookmarks={publicData?.bookmarks ?? []}
           settings={publicData?.settings ?? null}
+          cacheSearchEngineIcons={config?.public_mode === true && !$isAuthenticated}
           title={homeTitle}
           isAuthenticated={$isAuthenticated}
           authLoading={$authStore.loading}

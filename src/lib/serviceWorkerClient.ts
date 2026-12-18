@@ -7,6 +7,54 @@ const PRECACHE_ASSET_PREFIX = '/assets/'
 const PRECACHE_LIMIT = 50
 
 export type PrecacheMessage = { type: 'precache-assets'; urls: string[] }
+export type SearchEngineIconCacheMessage = { type: 'search-engine-icons'; urls: string[] }
+
+const SENSITIVE_QUERY_KEY = /^(?:key|token|access_token|auth|authorization|signature|sig|credential|password|code|x-amz-.+|x-goog-.+)$/i
+
+export function createSearchEngineIconCacheMessage(iconUrls: readonly string[], origin: string): SearchEngineIconCacheMessage | null {
+  if (!origin) return null
+  const urls = [...new Set(iconUrls)].filter((value) => {
+    try {
+      const url = new URL(value)
+      const iconUrl = new URL(url.searchParams.get('url') ?? '')
+      const hasCredentials = Boolean(url.username || url.password || url.hash || iconUrl.username || iconUrl.password || iconUrl.hash ||
+        [...url.searchParams.keys(), ...iconUrl.searchParams.keys()].some((key) => SENSITIVE_QUERY_KEY.test(key)))
+      return url.origin === origin && url.pathname === '/api/search-engine-icon' &&
+        [...url.searchParams.keys()].length === 1 && iconUrl.protocol === 'https:' && !hasCredentials
+    } catch {
+      return false
+    }
+  }).slice(0, 8)
+  return { type: 'search-engine-icons', urls }
+}
+
+export function updateSearchEngineIconCache(
+  container: { controller?: { postMessage: (message: unknown, transfer: Transferable[]) => void } | null },
+  iconUrls: readonly string[],
+  origin: string,
+): Promise<boolean> {
+  const message = createSearchEngineIconCacheMessage(iconUrls, origin)
+  const controller = container.controller
+  if (!message || !controller || typeof MessageChannel === 'undefined') return Promise.resolve(false)
+
+  return new Promise((resolve) => {
+    const channel = new MessageChannel()
+    const timeout = setTimeout(() => finish(false), 2000)
+    const finish = (ready: boolean) => {
+      clearTimeout(timeout)
+      channel.port1.close()
+      resolve(ready)
+    }
+    channel.port1.onmessage = (event: MessageEvent<{ type?: unknown; ready?: unknown }>) => {
+      finish(event.data?.type === 'search-engine-icons-ready' && event.data.ready === true)
+    }
+    try {
+      controller.postMessage(message, [channel.port2])
+    } catch {
+      finish(false)
+    }
+  })
+}
 
 // 为首访期间用到的额外构建资源补缓存。构建 JS/CSS 由 Worker 从清单完整预缓存。
 export function collectPrecacheAssetUrls(

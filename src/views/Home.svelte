@@ -63,6 +63,7 @@
     categories?: PublicCategory[]
     bookmarks?: PublicBookmark[]
     settings?: PublicSettings | null
+    cacheSearchEngineIcons?: boolean
     title?: string
     isAuthenticated?: boolean
     authLoading?: boolean
@@ -85,6 +86,7 @@
     categories = [],
     bookmarks = [],
     settings = null,
+    cacheSearchEngineIcons = false,
     title = '',
     isAuthenticated = false,
     authLoading = false,
@@ -597,6 +599,7 @@
     {siteTitleColor}
     {siteTitleFontSize}
     {settings}
+    {cacheSearchEngineIcons}
     topNavigation={isTopNavigation}
     bind:query={searchQuery}
     onCompositionChange={(active) => { searchComposing = active }}
