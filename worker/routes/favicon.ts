@@ -53,6 +53,25 @@ function buildFaviconImFallback(hostname: string): string {
   return `https://favicon.im/${encodeURIComponent(hostname)}?larger=true`
 }
 
+// REQ-21: 对 api.foo.com 这类 API 子域名，页面可能是空的；
+// 依次向上展开到二级域名，每一层都走完整的 link→manifest→favicon.ico 解析链。
+export function faviconOrigins(url: URL): string[] {
+  const origins: string[] = [url.origin]
+  const hostname = url.hostname
+
+  // 纯 IP 地址不展开
+  if (/^\[/.test(hostname) || /^\d{1,3}(\.\d{1,3}){3}$/.test(hostname)) return origins
+
+  const labels = hostname.split('.')
+  // 从倒数第三个标签开始向上，保留至少二级域名（两段）
+  for (let i = 1; i < labels.length - 1; i++) {
+    const parent = labels.slice(i).join('.')
+    const parentOrigin = `https://${parent}`
+    if (parentOrigin !== url.origin) origins.push(parentOrigin)
+  }
+  return origins
+}
+
 export const faviconRoutes = new Hono<HonoEnv>()
 
 faviconRoutes.get('/fetch-favicon', async (c) => {
@@ -61,42 +80,50 @@ faviconRoutes.get('/fetch-favicon', async (c) => {
     return badRequest(c, 'invalid url')
   }
 
-  // 解析逻辑：站内 <link> → manifest.icons → /favicon.ico → favicon.im 兜底。
+  // 解析逻辑：对每个候选 origin（原始地址 + 父域名），
+  // 依次尝试 站内 <link> → manifest.icons → /favicon.ico → 下一个 origin。
+  // 所有 origin 都没找到时兜底 favicon.im。
   async function resolveIcon(): Promise<string> {
-    let fallbackOrigin = targetUrl!.origin
+    const origins = faviconOrigins(targetUrl!)
     let fallbackHostname = targetUrl!.hostname
 
-    const page = await fetchPageHtml(targetUrl!.toString())
-    if (page) {
-      const finalUrl = new URL(page.finalUrl)
-      fallbackOrigin = finalUrl.origin
-      fallbackHostname = finalUrl.hostname
+    for (const origin of origins) {
+      const originUrl = origin === targetUrl!.origin ? targetUrl!.toString() : origin + '/'
 
-      if (page.html) {
-        const candidates = extractIconCandidates(page.html, page.finalUrl).slice(0, 6)
-        for (const candidate of candidates) {
-          if (await canFetchIcon(candidate)) {
-            return candidate
-          }
+      const page = await fetchPageHtml(originUrl)
+      if (page) {
+        const finalUrl = new URL(page.finalUrl)
+        // 只在首个 origin（用户输入地址）时用重定向落点域名作兜底
+        if (origin === targetUrl!.origin) {
+          fallbackHostname = finalUrl.hostname
         }
 
-        // 页面没有可用 <link rel=icon> 时，再解析站点 manifest 里声明的图标。
-        const manifestUrl = extractManifestUrl(page.html, page.finalUrl)
-        if (manifestUrl) {
-          const manifest = await fetchManifestJson(manifestUrl)
-          const icons = manifest ? extractManifestIcons(manifest, manifestUrl) : []
-          for (const icon of icons) {
-            if (await canFetchIcon(icon.url)) {
-              return icon.url
+        if (page.html) {
+          const candidates = extractIconCandidates(page.html, page.finalUrl).slice(0, 6)
+          for (const candidate of candidates) {
+            if (await canFetchIcon(candidate)) {
+              return candidate
+            }
+          }
+
+          // 页面没有可用 <link rel=icon> 时，再解析站点 manifest 里声明的图标。
+          const manifestUrl = extractManifestUrl(page.html, page.finalUrl)
+          if (manifestUrl) {
+            const manifest = await fetchManifestJson(manifestUrl)
+            const icons = manifest ? extractManifestIcons(manifest, manifestUrl) : []
+            for (const icon of icons) {
+              if (await canFetchIcon(icon.url)) {
+                return icon.url
+              }
             }
           }
         }
       }
-    }
 
-    const originFavicon = `${fallbackOrigin}/favicon.ico`
-    if (await canFetchIcon(originFavicon)) {
-      return originFavicon
+      const originFavicon = `${origin}/favicon.ico`
+      if (await canFetchIcon(originFavicon)) {
+        return originFavicon
+      }
     }
 
     return buildFaviconImFallback(fallbackHostname)

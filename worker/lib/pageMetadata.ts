@@ -255,28 +255,84 @@ export function resolveHttpUrl(raw: string, baseUrl: string): string | null {
   }
 }
 
+// REQ-23: 目标尺寸 — 图标在 UI 中最大约 64px，最接近该尺寸的候选最清晰。
+const ICON_WANT_SIZE = 64
+
+// REQ-23: 排序分数，越小越优先。
+// ≥ ICON_WANT_SIZE 时取最小的超过值（越接近越好），< ICON_WANT_SIZE 时用很大的偏移量
+// 把小尺寸推到后面，同为未知尺寸（0）的候选在最末。
+function iconSizeRank(size: number): number {
+  if (size <= 0) return Number.MAX_SAFE_INTEGER
+  if (size >= ICON_WANT_SIZE) return size
+  return 1_000_000 - size // 越大越好，但整体排在已知大图之后
+}
+
+type IconCandidate = {
+  url: string
+  svg: boolean
+  size: number // 0 表示未知
+}
+
 export function extractIconCandidates(html: string, baseUrl: string): string[] {
   const matches = html.match(/<link\b[^>]*>/gi) ?? []
   const seen = new Set<string>()
-  const candidates: string[] = []
+  const candidates: IconCandidate[] = []
 
   for (const tag of matches) {
     const rel = extractAttribute(tag, 'rel')
     const href = extractAttribute(tag, 'href')
-    if (!rel || !href || !/\bicon\b/i.test(rel)) {
-      continue
-    }
+    if (!rel || !href) continue
+
+    const relLower = rel.toLowerCase()
+    // REQ-22: apple-touch-icon 먼저 판별 — \bicon\b 는 "apple-touch-icon" 안의
+    // "icon"에도 매치되므로 apple-touch 여부를 먼저 확인해야 isIcon 과 겹치지 않는다.
+    const isAppleTouch =
+      /\bapple-touch-icon\b/.test(relLower) || /\bapple-touch-icon-precomposed\b/.test(relLower)
+    const isIcon = !isAppleTouch && /\bicon\b/.test(relLower)
+
+    if (!isIcon && !isAppleTouch) continue
 
     const resolved = resolveHttpUrl(href, baseUrl)
-    if (!resolved || seen.has(resolved)) {
-      continue
-    }
+    if (!resolved || seen.has(resolved)) continue
 
     seen.add(resolved)
-    candidates.push(resolved)
+
+    // REQ-23: 判断是否 SVG
+    const pathLower = resolved.split('?')[0].toLowerCase()
+    const isSvg = pathLower.endsWith('.svg')
+
+    // REQ-23: 从 sizes 属性读取尺寸，取最大值；apple-touch-icon 无 sizes 时默认 180px
+    const sizesAttr = extractAttribute(tag, 'sizes')
+    let size = parseBestIconSize(sizesAttr)
+    if (size === 0 && isAppleTouch && !isIcon) size = 180
+
+    candidates.push({ url: resolved, svg: isSvg, size })
   }
 
-  return candidates
+  // REQ-23: SVG 优先，然后按尺寸接近 ICON_WANT_SIZE 排序，未知尺寸垫底
+  candidates.sort((a, b) => {
+    if (a.svg !== b.svg) return a.svg ? -1 : 1
+    return iconSizeRank(a.size) - iconSizeRank(b.size)
+  })
+
+  return candidates.map((c) => c.url)
+}
+
+// 从 sizes 属性（如 "32x32 64x64 any"）中取最接近 ICON_WANT_SIZE 的尺寸，
+// 返回 0 表示未知或 "any"（不能比具体值更优）。
+function parseBestIconSize(sizes: string | null): number {
+  if (!sizes) return 0
+  if (/^\s*any\s*$/i.test(sizes)) return 0
+
+  let best = 0
+  for (const part of sizes.split(/\s+/)) {
+    const m = part.match(/^(\d{1,4})x(\d{1,4})$/i)
+    if (!m) continue
+    const side = Math.max(Number(m[1]), Number(m[2]))
+    if (side <= 0) continue
+    if (best === 0 || iconSizeRank(side) < iconSizeRank(best)) best = side
+  }
+  return best
 }
 
 // ========== 编码处理 ==========

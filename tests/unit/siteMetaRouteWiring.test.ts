@@ -21,7 +21,8 @@ describe('site meta route wiring', () => {
     expect(routes).toContain('fetchManifestJson')
     expect(routes).toContain('extractManifestIcons')
     const manifestAt = routes.indexOf('extractManifestUrl(page.html')
-    const originFaviconAt = routes.indexOf('${fallbackOrigin}/favicon.ico')
+    // REQ-21 重构后 fallbackOrigin 变量改为 origin（循环变量），断言跟随更新
+    const originFaviconAt = routes.indexOf('`${origin}/favicon.ico`')
     expect(manifestAt).toBeGreaterThan(0)
     expect(manifestAt).toBeLessThan(originFaviconAt)
   })
