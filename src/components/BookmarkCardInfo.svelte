@@ -64,7 +64,7 @@
 <a
   class="bookmark-card bookmark-card-info"
   data-card-surface
-  class:bookmark-tooltip-anchor={showDescription && descriptionMode === 'hover' && Boolean(bookmark.description)}
+  class:bookmark-tooltip-anchor={showDescription && Boolean(bookmark.description) && (descriptionMode === 'hover' || descriptionMode === 'always')}
   class:sort-mode={sortMode}
   class:preview-light={preview && themeOverride === 'light'}
   href={preview ? undefined : bookmark.url}
@@ -75,7 +75,15 @@
   style={cardLinkStyle}
   title={showDescription && descriptionMode === 'hover' ? tooltipText : undefined}
   aria-label={showDescription && descriptionMode === 'hover' ? tooltipText : undefined}
-  data-tooltip={showDescription && descriptionMode === 'hover' ? tooltipText : ''}
+  data-tooltip={
+    showDescription && Boolean(bookmark.description)
+      ? descriptionMode === 'hover'
+        ? tooltipText
+        : descriptionMode === 'always'
+          ? bookmark.description
+          : ''
+      : ''
+  }
   onclick={handleLinkClick}
   oncontextmenu={handleContextMenu}
 >
