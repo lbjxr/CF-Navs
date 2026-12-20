@@ -125,7 +125,7 @@
       // 始终把 direct 候选放在首位（loading 占位或已获取结果），防止布局抖动。
       const existingDirect = candidates.find((c) => c.source === 'direct' && !c.loading && c.url)
       const base = getIconCandidates(url, title)
-      candidates = existingDirect ? [existingDirect, ...base] : [getDirectLoadingCandidate(), ...base]
+      candidates = existingDirect ? [existingDirect, ...base] : [getDirectCandidate(''), ...base]
       candidateError = ''
     })
   })

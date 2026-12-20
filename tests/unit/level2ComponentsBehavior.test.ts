@@ -271,6 +271,26 @@ describe('BookmarkEditModal', () => {
     expect(errorText()).toBe('')
   })
 
+  it('编辑已有书签时直接点击自动获取候选即可请求并可重试', async () => {
+    fetchFavicon.mockResolvedValue({ icon: 'https://github.com/favicon.ico' })
+    render(BookmarkEditModal, {
+      props: {
+        open: true,
+        mode: 'edit',
+        value: { id: 9, title: 'GitHub', url: 'https://github.com', category_id: 1 },
+        categories: treeCategories,
+      },
+    })
+
+    await fireEvent.click(screen.getByTitle('自动获取'))
+    await vi.waitFor(() => expect(fetchFavicon).toHaveBeenCalledTimes(1))
+    expect(fetchFavicon).toHaveBeenLastCalledWith('https://github.com')
+
+    await vi.waitFor(() => expect(screen.getByTitle('自动获取').getAttribute('aria-busy')).toBe('false'))
+    await fireEvent.click(screen.getByTitle('自动获取'))
+    await vi.waitFor(() => expect(fetchFavicon).toHaveBeenCalledTimes(2))
+  })
+
   it('编辑已有书签时链接失焦自动获取图标，点击自动获取候选可重试', async () => {
     fetchFavicon.mockResolvedValue({ icon: 'https://github.com/favicon.ico' })
     render(BookmarkEditModal, {
