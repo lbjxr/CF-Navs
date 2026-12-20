@@ -22,6 +22,7 @@ import type { BackgroundSetting, PublicBookmark, PublicCategory } from '../../sh
 // 后台分派收回 Admin 后，原 AdminTabContent 用例改从真实标签入口触发，保留加载与 props 转交断言。
 
 const fetchSiteMeta = vi.fn()
+const fetchFavicon = vi.fn()
 const iconifySearch = vi.fn()
 const settingsImport = vi.hoisted(() => ({ release: null as (() => void) | null, resolved: false }))
 vi.mock('../../src/components/SettingsPanel.svelte', async () => {
@@ -35,7 +36,7 @@ vi.mock('../../src/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/lib/api')>()
   return {
     ...actual,
-    api: { ...actual.api, bookmarks: { ...actual.api.bookmarks, fetchSiteMeta: (...args: unknown[]) => fetchSiteMeta(...args) } },
+    api: { ...actual.api, bookmarks: { ...actual.api.bookmarks, fetchSiteMeta: (...args: unknown[]) => fetchSiteMeta(...args), fetchFavicon: (...args: unknown[]) => fetchFavicon(...args) } },
     iconifyApi: { ...actual.iconifyApi, search: (...args: unknown[]) => iconifySearch(...args) },
   }
 })
@@ -63,6 +64,7 @@ afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
   fetchSiteMeta.mockReset()
+  fetchFavicon.mockReset()
   iconifySearch.mockReset()
   document.body.style.overflow = ''
   document.documentElement.style.overflow = ''
@@ -267,6 +269,26 @@ describe('BookmarkEditModal', () => {
     await fireEvent.click(document.querySelector('input[type="checkbox"]')!)
     await flush()
     expect(errorText()).toBe('')
+  })
+
+  it('编辑已有书签时链接失焦自动获取图标，点击自动获取候选可重试', async () => {
+    fetchFavicon.mockResolvedValue({ icon: 'https://github.com/favicon.ico' })
+    render(BookmarkEditModal, {
+      props: {
+        open: true,
+        mode: 'edit',
+        value: { id: 9, title: 'GitHub', url: 'https://github.com', category_id: 1 },
+        categories: treeCategories,
+      },
+    })
+
+    await fireEvent.blur(screen.getByPlaceholderText('https://example.com'))
+    await vi.waitFor(() => expect(fetchFavicon).toHaveBeenCalledTimes(1))
+    expect(fetchFavicon).toHaveBeenLastCalledWith('https://github.com')
+    expect(screen.getByTitle('自动获取').getAttribute('aria-busy')).toBe('false')
+
+    await fireEvent.click(screen.getByTitle('自动获取'))
+    await vi.waitFor(() => expect(fetchFavicon).toHaveBeenCalledTimes(2))
   })
 
   it('新建时链接失焦且标题为空才自动取站点标题；取消在保存中被忽略', async () => {

@@ -179,14 +179,16 @@
       url: form.url,
       title: form.title,
     })
-    if (!result.changed) return
+    if (result.changed) {
+      titleLookupState = result.state
+      if (result.task) {
+        void loadSiteTitle(result.task.url, result.task.requestId)
+      }
+    }
 
-    titleLookupState = result.state
-    if (!result.task) return
-
-    void loadSiteTitle(result.task.url, result.task.requestId)
-    // REQ-B: 同步触发 direct 图标获取
-    void loadDirectFavicon(result.task.url)
+    // 图标获取不依赖标题查询：已有书签和已有标题也可按当前 URL 自动获取。
+    const url = form.url.trim()
+    if (url) void loadDirectFavicon(url)
   }
 
   async function loadSiteTitle(url: string, requestId: number) {
@@ -251,6 +253,15 @@
     faviconError = ''
   }
 
+  function handleCandidateSelect(candidate: IconCandidate) {
+    if (candidate.source === 'direct') {
+      const url = form.url.trim()
+      if (url) void loadDirectFavicon(url)
+      return
+    }
+    selectCandidate(candidate)
+  }
+
   function markCustomIconInput(nextIcon: string) {
     form.icon = nextIcon
     form.icon_source = ''
@@ -304,7 +315,7 @@
           {candidates}
           {form}
           urlFilled={Boolean(form.url.trim())}
-          onSelect={selectCandidate}
+          onSelect={handleCandidateSelect}
         />
 
         <div class="field-block field-compact">
