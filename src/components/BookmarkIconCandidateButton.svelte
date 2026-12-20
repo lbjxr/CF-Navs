@@ -27,8 +27,10 @@
 >
   {#if loading}
     <span class="spinner" aria-hidden="true"></span>
-  {:else}
+  {:else if imageUrl}
     <img src={imageUrl} alt={imageAlt || label} loading="lazy" />
+  {:else}
+    <span class="icon-fail" aria-hidden="true">—</span>
   {/if}
   <span class="candidate-label">{label}</span>
 </button>
@@ -38,9 +40,9 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 3px;
-    min-height: 46px;
-    padding: 4px;
+    gap: 2px;
+    min-height: 42px;
+    padding: 3px 2px;
     border: 2px solid #e2e8f0;
     border-radius: 9px;
     background: #ffffff;
@@ -70,14 +72,14 @@
   }
 
   .candidate-card img {
-    width: 22px;
-    height: 22px;
+    width: 20px;
+    height: 20px;
     object-fit: contain;
-    border-radius: 6px;
+    border-radius: 5px;
   }
 
   .candidate-label {
-    font-size: 10px;
+    font-size: 9px;
     color: #475569;
     text-align: center;
     line-height: 1.2;
@@ -91,12 +93,23 @@
 
   .spinner {
     display: block;
-    width: 18px;
-    height: 18px;
+    width: 16px;
+    height: 16px;
     border: 2px solid #e2e8f0;
     border-top-color: #2563eb;
     border-radius: 50%;
     animation: spin 0.7s linear infinite;
+    margin: 2px 0;
+  }
+
+  .icon-fail {
+    display: block;
+    width: 16px;
+    height: 16px;
+    line-height: 16px;
+    text-align: center;
+    font-size: 12px;
+    color: #94a3b8;
     margin: 2px 0;
   }
 

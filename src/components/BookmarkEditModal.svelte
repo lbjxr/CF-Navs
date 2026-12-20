@@ -122,10 +122,10 @@
     const url = form.url.trim()
     const title = form.title.trim()
     untrack(() => {
-      // URL 变化时保留已有 direct 候选（非加载中）；新增 URL 时清空旧 direct
+      // 始终把 direct 候选放在首位（loading 占位或已获取结果），防止布局抖动。
       const existingDirect = candidates.find((c) => c.source === 'direct' && !c.loading && c.url)
       const base = getIconCandidates(url, title)
-      candidates = existingDirect ? [existingDirect, ...base] : base
+      candidates = existingDirect ? [existingDirect, ...base] : [getDirectLoadingCandidate(), ...base]
       candidateError = ''
     })
   })
@@ -141,7 +141,8 @@
       selectCandidate(directCandidate)
     } catch {
       if (requestId !== directFaviconRequestId) return
-      candidates = candidates.filter((c) => c.source !== 'direct')
+      // 获取失败：把占位改为空 direct，保持一行不变（不自动选中）
+      candidates = [getDirectCandidate(''), ...candidates.filter((c) => c.source !== 'direct')]
     }
   }
 
