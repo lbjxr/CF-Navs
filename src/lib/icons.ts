@@ -6,6 +6,7 @@ export type IconCandidate = {
   source: IconSource
   label: string
   url: string
+  loading?: boolean
 }
 
 export type LogoSurfColorScheme = {
@@ -349,4 +350,14 @@ export function getIconCandidates(url: string, title: string): IconCandidate[] {
   }
 
   return candidates
+}
+
+// \u83b7\u53d6\u4e2d\u7684 direct \u5360\u4f4d\u5019\u9009\uff0c\u63d2\u5728\u5217\u8868\u9996\u4f4d
+export function getDirectLoadingCandidate(): IconCandidate {
+  return { source: 'direct', label: '\u81ea\u52a8\u83b7\u53d6', url: '', loading: true }
+}
+
+// \u83b7\u53d6\u6210\u529f\u540e\u66ff\u6362\u5360\u4f4d\u7684 direct \u5019\u9009
+export function getDirectCandidate(url: string): IconCandidate {
+  return { source: 'direct', label: '\u81ea\u52a8\u83b7\u53d6', url }
 }

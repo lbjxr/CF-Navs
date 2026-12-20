@@ -5,6 +5,8 @@
   import {
     DEFAULT_LOGO_SURF_SCHEME,
     getIconCandidates,
+    getDirectCandidate,
+    getDirectLoadingCandidate,
     iconifyNameFromUrl,
     logoSurfIcon,
     type IconCandidate,
@@ -83,6 +85,8 @@
   // 当前链接下的图标候选
   let candidates: IconCandidate[] = $state.raw([])
   let candidateError = $state('')
+  // direct 获取的请求序号，用于丢弃过期响应
+  let directFaviconRequestId = 0
 
   const nextKey = $derived(JSON.stringify({ open, mode, value, categories }))
   // 键变化时整体重置表单；原语句其余引用都受键比较守卫，只以键为依赖。
@@ -93,6 +97,7 @@
       formKey = key
       faviconError = ''
       candidateError = ''
+      directFaviconRequestId++
       const fallbackCategoryId = categories[0]?.id
       form = createBookmarkFormValue(value, fallbackCategoryId)
       selectedLogoSchemeName = findLogoSchemeName(form.icon) ?? DEFAULT_LOGO_SURF_SCHEME.name
@@ -117,10 +122,28 @@
     const url = form.url.trim()
     const title = form.title.trim()
     untrack(() => {
-      candidates = getIconCandidates(url, title)
+      // URL 变化时保留已有 direct 候选（非加载中）；新增 URL 时清空旧 direct
+      const existingDirect = candidates.find((c) => c.source === 'direct' && !c.loading && c.url)
+      const base = getIconCandidates(url, title)
+      candidates = existingDirect ? [existingDirect, ...base] : base
       candidateError = ''
     })
   })
+
+  async function loadDirectFavicon(url: string) {
+    const requestId = ++directFaviconRequestId
+    candidates = [getDirectLoadingCandidate(), ...candidates.filter((c) => c.source !== 'direct')]
+    try {
+      const result = await api.bookmarks.fetchFavicon(url)
+      if (requestId !== directFaviconRequestId) return
+      const directCandidate = getDirectCandidate(result.icon)
+      candidates = [directCandidate, ...candidates.filter((c) => c.source !== 'direct')]
+      selectCandidate(directCandidate)
+    } catch {
+      if (requestId !== directFaviconRequestId) return
+      candidates = candidates.filter((c) => c.source !== 'direct')
+    }
+  }
 
   const currentLogoScheme = $derived(getLogoSchemeByName(selectedLogoSchemeName))
   const normalizedIconifyName = $derived(iconifyView.input.normalizedIconifyName)
@@ -161,6 +184,8 @@
     if (!result.task) return
 
     void loadSiteTitle(result.task.url, result.task.requestId)
+    // REQ-B: 同步触发 direct 图标获取
+    void loadDirectFavicon(result.task.url)
   }
 
   async function loadSiteTitle(url: string, requestId: number) {

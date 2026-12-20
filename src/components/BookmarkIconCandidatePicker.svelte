@@ -38,6 +38,7 @@
       {#each candidates as candidate}
         <BookmarkIconCandidateButton
           selected={isCandidateSelected(candidate, form)}
+          loading={candidate.loading}
           title={candidate.label}
           imageUrl={getCandidatePreviewUrl(candidate)}
           imageAlt={candidate.label}

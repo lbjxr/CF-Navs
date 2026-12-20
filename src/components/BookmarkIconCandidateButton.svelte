@@ -5,6 +5,7 @@
 
   interface Props {
     selected?: boolean
+    loading?: boolean
     title?: string
     imageUrl?: string
     imageAlt?: string
@@ -12,17 +13,23 @@
     onSelect?: () => AsyncVoid
   }
 
-  let { selected = false, title = '', imageUrl = '', imageAlt = '', label = '', onSelect }: Props = $props()
+  let { selected = false, loading = false, title = '', imageUrl = '', imageAlt = '', label = '', onSelect }: Props = $props()
 </script>
 
 <button
   type="button"
   class="candidate-card"
   class:selected
-  onclick={() => onSelect?.()}
+  class:loading
+  onclick={() => !loading && onSelect?.()}
   {title}
+  aria-busy={loading}
 >
-  <img src={imageUrl} alt={imageAlt || label} loading="lazy" />
+  {#if loading}
+    <span class="spinner" aria-hidden="true"></span>
+  {:else}
+    <img src={imageUrl} alt={imageAlt || label} loading="lazy" />
+  {/if}
   <span class="candidate-label">{label}</span>
 </button>
 
@@ -57,6 +64,11 @@
     box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
   }
 
+  .candidate-card.loading {
+    cursor: default;
+    opacity: 0.7;
+  }
+
   .candidate-card img {
     width: 22px;
     height: 22px;
@@ -75,5 +87,20 @@
   .candidate-card.selected .candidate-label {
     color: #1e40af;
     font-weight: 600;
+  }
+
+  .spinner {
+    display: block;
+    width: 18px;
+    height: 18px;
+    border: 2px solid #e2e8f0;
+    border-top-color: #2563eb;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    margin: 2px 0;
+  }
+
+  @keyframes spin {
+    to { transform: rotate(360deg); }
   }
 </style>
