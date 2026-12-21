@@ -9,6 +9,7 @@ import { createSession } from '../lib/session'
 import { hasSessionBinding } from '../lib/sessionStore'
 import { getClientIp } from '../middleware/rateLimit'
 import type { Env, HonoEnv, LoginRateLimitState } from '../types'
+import { readJson } from '../lib/routeHelpers'
 import { authorizeSetup, isSameOriginRequest } from '../lib/setupToken'
 import { databaseIsReachable, isMissingTableError, sessionStoreIsReachable } from '../lib/setupAvailability'
 import {
@@ -220,13 +221,8 @@ installRoutes.post('/install', async (c) => {
     return noStore(c.json(fail(ErrCode.UNAUTHORIZED, 'unauthorized'), 401))
   }
 
-  let body: InstallReq
-  try {
-    body = await c.req.json<InstallReq>()
-  } catch {
-    // 请求体不是合法 JSON：客户端输入错误，属预期分支，不记日志（也避免把正文写进日志）。
-    return noStore(c.json(fail(ErrCode.BAD_REQUEST, 'invalid request body')))
-  }
+  const body = await readJson<InstallReq>(c)
+  if (!body) return noStore(c.json(fail(ErrCode.BAD_REQUEST, 'invalid request body')))
 
   const username = body.username?.trim()
   const password = body.password

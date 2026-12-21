@@ -98,8 +98,13 @@ export async function importDataFromFile(
  notifyState(state, deps.onStateChange)
 
  try {
+  const htmlFile = /\.html?$/i.test(file.name)
+  if (htmlFile && file.size > 20 * 1024 * 1024) throw new Error('书签 HTML 文件过大')
   const text = await file.text()
   const { detectImportSource, prepareImportText } = await import('./importData')
+  if (!htmlFile && /^\s*(?:<!DOCTYPE NETSCAPE-Bookmark-file|<DL\b)/i.test(text) && file.size > 20 * 1024 * 1024) {
+   throw new Error('书签 HTML 文件过大')
+  }
   const detectedSource = detectImportSource(text, file.name)
   const prepared = prepareImportText(text, detectedSource || source)
   const effectiveMode = detectedSource === 'browser-html' && source !== 'browser-html' ? 'merge' : mode

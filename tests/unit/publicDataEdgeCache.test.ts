@@ -77,7 +77,7 @@ describe('anonymous /api/public/data edge cache', () => {
     expect(takeStatements()).toEqual([])
   })
 
-  it('keys versioned requests by v and serves later hits without D1', async () => {
+  it('keys versioned requests by v and checks current version before a cache hit', async () => {
     const first = await get('/public/data?v=v1')
     expect(first.headers.get('Cache-Control')).toContain('s-maxage=')
     expect([...store.keys()]).toContain(`${origin}/api/public/data?v=v1`)
@@ -85,7 +85,24 @@ describe('anonymous /api/public/data edge cache', () => {
 
     const hit = await get('/public/data?v=v1&cachebust=1')
     expect((await hit.json() as any).data.version).toBe('v1')
-    expect(takeStatements()).toEqual([])
+    expect(takeStatements()).toHaveLength(1)
+  })
+
+  it('does not serve a cached old version after a bookmark becomes private', async () => {
+    const first = await get('/public/data?v=v1')
+    expect((await first.json() as any).data.bookmarks.map((bookmark: any) => bookmark.id)).toEqual([1])
+    takeStatements()
+
+    instance.sqlite.exec('UPDATE bookmarks SET is_private = 1 WHERE id = 1')
+    takeStatements()
+    setVersion('v2')
+    const stale = await get('/public/data?v=v1')
+    const body = await stale.json() as any
+
+    expect(body.data?.bookmarks ?? []).toEqual([])
+    const statements = takeStatements()
+    expect(statements.filter((sql) => sql.includes("SELECT key, value FROM settings WHERE key IN ('site_title'")).length).toBe(1)
+    expect(statements.some((sql) => sql.includes('FROM bookmarks'))).toBe(true)
   })
 
   it('answers a stale v from the current version cache as no-store with one light query', async () => {

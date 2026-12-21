@@ -8,6 +8,7 @@
 import type { Context } from 'hono'
 import { ErrCode } from '../../shared/types'
 import { fail } from './response'
+import { readBoundedBody } from './boundedBody'
 import type { HonoEnv } from '../types'
 
 export type AppContext = Context<HonoEnv>
@@ -34,9 +35,15 @@ export function serverError(c: AppContext, msg: string, error: unknown, status?:
   return status ? c.json(fail(ErrCode.SERVER_ERROR, msg), status) : c.json(fail(ErrCode.SERVER_ERROR, msg))
 }
 
-export async function readJson<T>(c: AppContext): Promise<T | null> {
+export const MAX_JSON_BODY_BYTES = 4 * 1024 * 1024
+
+export async function readJson<T>(c: AppContext, maxBytes = MAX_JSON_BODY_BYTES): Promise<T | null> {
+  const contentLength = Number(c.req.header('content-length') ?? 0)
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) return null
+  const bytes = await readBoundedBody(c.req.raw.body, maxBytes).catch(() => null)
+  if (!bytes) return null
   try {
-    return await c.req.json<T>()
+    return JSON.parse(new TextDecoder().decode(bytes)) as T
   } catch {
     return null
   }

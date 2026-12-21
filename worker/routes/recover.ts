@@ -23,6 +23,7 @@ import {
 import { clearAllCachedSessions, clearAllSessions } from '../middleware/auth'
 import { getClientIp } from '../middleware/rateLimit'
 import type { HonoEnv } from '../types'
+import { readJson } from '../lib/routeHelpers'
 
 const MIN_PASSWORD_LENGTH = 8
 const MAX_PASSWORD_LENGTH = 12
@@ -117,13 +118,8 @@ recoverRoutes.post('/recover', async (c) => {
     return noStore(c.json(fail(ErrCode.UNAUTHORIZED, 'unauthorized'), 401))
   }
 
-  let body: RecoverReq
-  try {
-    body = await c.req.json<RecoverReq>()
-  } catch {
-    // 请求体不是合法 JSON：客户端输入错误，属预期分支，不记日志（也避免把正文写进日志）。
-    return noStore(c.json(fail(ErrCode.BAD_REQUEST, 'invalid request body')))
-  }
+  const body = await readJson<RecoverReq>(c)
+  if (!body) return noStore(c.json(fail(ErrCode.BAD_REQUEST, 'invalid request body')))
 
   // 只重置密码：不接受、不校验、不写入用户名。
   if (!isValidRecoverPassword(body.password)) {

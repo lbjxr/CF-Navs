@@ -137,7 +137,7 @@ describe('category database hierarchy rules', () => {
     })
     const params = fake.prepared.find((entry) => entry.sql.startsWith('UPDATE categories SET title'))?.params
     expect(params?.[0]).toBe('Updated')
-    expect(params?.at(-1)).toBe(3)
+    expect(params?.slice(-3)).toEqual([null, 3, 1])
   })
 
   it('rejects using a second-level category as a parent', async () => {
@@ -168,6 +168,39 @@ describe('category database hierarchy rules', () => {
     await expect(updateCategory(fake.db, 3, { title: 'Root', parent_id: 1 }))
       .rejects.toBeInstanceOf(CategoryValidationError)
     expect(fake.prepared.some((entry) => entry.sql.startsWith('UPDATE categories'))).toBe(false)
+  })
+
+  it('guards child creation in SQL against a concurrent parent move', async () => {
+    const fake = createDb((sql) => ({
+      first: () => sql.startsWith('SELECT id, parent_id')
+        ? { id: 1, parent_id: null, title: 'Root', icon: null, sort: 0, created_at: 100 }
+        : sql.startsWith('INSERT INTO categories')
+          ? { id: 5, parent_id: 1, title: 'Child', icon: null, sort: 0, created_at: 100 }
+          : null,
+    }))
+
+    await createCategory(fake.db, { title: 'Child', parent_id: 1 })
+    const insert = fake.prepared.find((entry) => entry.sql.startsWith('INSERT INTO categories'))!
+    expect(insert.sql).toContain('EXISTS (SELECT 1 FROM categories WHERE id = ? AND parent_id IS NULL)')
+    expect(insert.params.at(-1)).toBe(1)
+  })
+
+  it('guards root moves against a concurrent child creation', async () => {
+    const fake = createDb((sql) => ({
+      first: (params) => {
+        if (sql.startsWith('SELECT id, parent_id')) return Number(params[0]) === 3
+          ? { id: 3, parent_id: null, title: 'Root', icon: null, sort: 0, created_at: 100 }
+          : { id: 1, parent_id: null, title: 'Target', icon: null, sort: 0, created_at: 100 }
+        if (sql.startsWith('SELECT id FROM categories WHERE parent_id')) return null
+        if (sql.startsWith('UPDATE categories SET title')) return { id: 3, parent_id: 1, title: 'Root', icon: null, sort: 0, created_at: 100 }
+        return null
+      },
+    }))
+
+    await updateCategory(fake.db, 3, { title: 'Root', parent_id: 1 })
+    const update = fake.prepared.find((entry) => entry.sql.startsWith('UPDATE categories SET title'))!
+    expect(update.sql).toContain('WHERE id = ? AND parent_id IS ? AND NOT EXISTS (SELECT 1 FROM categories WHERE parent_id = ?)')
+    expect(update.params.slice(-3)).toEqual([3, null, 3])
   })
 
   it('rejects the entire category batch delete when any selected root has children', async () => {

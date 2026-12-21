@@ -96,14 +96,15 @@ export async function createCategory(db: D1Database, req: CategoryUpsertReq, rec
       `INSERT INTO categories (parent_id, title, icon, icon_revision, is_private, sort, created_at)
        SELECT ?, ?, ?, ?, ?, COALESCE(MAX(sort), -1) + 1, ?
        FROM categories WHERE parent_id IS ?
+         AND (? IS NULL OR EXISTS (SELECT 1 FROM categories WHERE id = ? AND parent_id IS NULL))
        RETURNING ${CATEGORY_WRITE_RESULT_FIELDS}`,
     )
-    .bind(parentId, req.title, req.icon ?? null, revision, req.is_private === true ? 1 : 0, now, parentId)
+    .bind(parentId, req.title, req.icon ?? null, revision, req.is_private === true ? 1 : 0, now, parentId, parentId, parentId)
   // 聚合 INSERT ... SELECT 恒产生一行，版本无条件提升。
   const [result] = await commitMutation(db, [insert], receipt)
   const category = (result?.results?.[0] as Category | undefined) ?? null
 
-  if (!category) throw new Error('failed to create category')
+  if (!category) throw new CategoryConflictError('parent category must still be a root category')
   return category
 }
 
@@ -136,12 +137,27 @@ export async function updateCategory(
     params.push(req.is_private === true ? 1 : 0)
   }
   if (parentId !== current.parent_id) {
-    fields.push('parent_id = ?', 'sort = (SELECT COALESCE(MAX(sort), -1) + 1 FROM categories WHERE parent_id IS ? AND id <> ?)')
-    params.push(parentId, parentId, id)
+    if (parentId == null) {
+      fields.push('parent_id = NULL', 'sort = (SELECT COALESCE(MAX(sort), -1) + 1 FROM categories WHERE parent_id IS NULL AND id <> ?)')
+      params.push(id)
+    } else {
+      fields.push('parent_id = ?')
+      params.push(parentId)
+      fields.push('sort = (SELECT COALESCE(MAX(sort), -1) + 1 FROM categories WHERE parent_id IS ? AND id <> ?)')
+      params.push(parentId, id)
+    }
   }
-  return await commitCategoryUpdate(db, id, receipt, db
-    .prepare(`UPDATE categories SET ${fields.join(', ')} WHERE id = ? RETURNING ${CATEGORY_WRITE_RESULT_FIELDS}`)
-    .bind(...params, id))
+  let where = 'id = ? AND parent_id IS ?'
+  params.push(id, current.parent_id)
+  if (parentId !== current.parent_id && parentId != null) {
+    where += ' AND NOT EXISTS (SELECT 1 FROM categories WHERE parent_id = ?)'
+    params.push(id)
+  }
+  const updated = await commitCategoryUpdate(db, id, parentId, receipt, db
+    .prepare(`UPDATE categories SET ${fields.join(', ')} WHERE ${where} RETURNING ${CATEGORY_WRITE_RESULT_FIELDS}`)
+    .bind(...params))
+  if (!updated) throw new CategoryConflictError('category hierarchy changed during update')
+  return updated
 }
 
 // 版本写入放在 UPDATE 之后：改图标会触发 category_icon_publish 写入随机版本，末尾这条
@@ -149,12 +165,16 @@ export async function updateCategory(
 async function commitCategoryUpdate(
   db: D1Database,
   id: number,
+  parentId: number | null,
   receipt: MutationReceipt | undefined,
   update: D1PreparedStatement,
 ): Promise<Category | null> {
   const [result] = await new Mutation(db)
     .add(update)
-    .bump({ sql: 'EXISTS (SELECT 1 FROM categories WHERE id = ?)', params: [id] })
+    .bump({
+      sql: 'EXISTS (SELECT 1 FROM categories WHERE id = ?) AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM categories WHERE id = ? AND parent_id IS NOT NULL))',
+      params: [id, parentId, parentId],
+    })
     .commit(receipt)
   return (result?.results?.[0] as Category | undefined) ?? null
 }

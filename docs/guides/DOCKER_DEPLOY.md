@@ -164,7 +164,7 @@ node --experimental-sqlite dist-server/migrate.mjs d1-export.sql /data/app.db
 **在线备份**（不停机，WAL 安全；在 `docker/` 目录执行）：
 
 ```bash
-docker compose exec cf-navs node --experimental-sqlite dist-server/backup.mjs /data/app.db /data/backups/app-$(date +%F).db
+docker compose exec cf-navs sh -lc 'mkdir -p /data/backups && node --experimental-sqlite dist-server/backup.mjs /data/app.db /data/backups/app-$(date +%F-%H%M%S).db'
 ```
 
 也可以停机后直接拷贝数据卷文件。恢复：停容器 → 把备份文件放回

@@ -2,12 +2,10 @@ import type { MiddlewareHandler } from 'hono'
 import { ErrCode } from '../../shared/types'
 import { fail } from '../lib/response'
 import { hasSessionBinding } from '../lib/sessionStore'
-import type { Env, HonoEnv, LoginRateLimitState } from '../types'
+import type { Env, HonoEnv } from '../types'
+import { consumeInstallAttempt, ensureInstallRateLimitTable, clearInstallFailures } from '../lib/installRateLimit'
 
 const LOGIN_RATE_LIMIT_PREFIX = 'rl:login:'
-const LOGIN_RATE_LIMIT_MAX_ATTEMPTS = 5
-const LOGIN_RATE_LIMIT_WINDOW_SECONDS = 10 * 60
-const LOGIN_RATE_LIMIT_WINDOW_MS = LOGIN_RATE_LIMIT_WINDOW_SECONDS * 1000
 
 /**
  * 信任边界（方案阶段 4）：Node 入口经 server/requestContext 解析出可信 IP 并
@@ -28,37 +26,13 @@ function getRateLimitKey(ip: string): string {
   return `${LOGIN_RATE_LIMIT_PREFIX}${ip}`
 }
 
-async function readRateLimitState(env: Env, ip: string): Promise<LoginRateLimitState | null> {
-  const raw = await env.SESSION.get(getRateLimitKey(ip))
-  if (!raw) return null
-
-  try {
-    return JSON.parse(raw) as LoginRateLimitState
-  } catch {
-    await env.SESSION.delete(getRateLimitKey(ip))
-    return null
-  }
-}
-
-export async function recordLoginFailure(
-  env: Env,
-  ip: string,
-  currentState?: LoginRateLimitState | null,
-): Promise<void> {
-  const now = Date.now()
-  const current = currentState === undefined ? await readRateLimitState(env, ip) : currentState
-
-  const nextState: LoginRateLimitState =
-    current && current.resetAt > now
-      ? { count: current.count + 1, resetAt: current.resetAt }
-      : { count: 1, resetAt: now + LOGIN_RATE_LIMIT_WINDOW_MS }
-
-  const ttlSeconds = Math.max(1, Math.ceil((nextState.resetAt - now) / 1000))
-  await env.SESSION.put(getRateLimitKey(ip), JSON.stringify(nextState), { expirationTtl: ttlSeconds })
+async function reserveLoginAttempt(env: Env, ip: string): Promise<boolean> {
+  await ensureInstallRateLimitTable(env.DB)
+  return !(await consumeInstallAttempt(env.DB, getRateLimitKey(ip)))
 }
 
 export async function clearLoginFailures(env: Env, ip: string): Promise<void> {
-  await env.SESSION.delete(getRateLimitKey(ip))
+  await clearInstallFailures(env.DB, getRateLimitKey(ip))
 }
 
 export const loginRateLimit: MiddlewareHandler<HonoEnv> = async (c, next) => {
@@ -70,10 +44,7 @@ export const loginRateLimit: MiddlewareHandler<HonoEnv> = async (c, next) => {
   }
 
   const ip = getClientIp(c)
-  const state = await readRateLimitState(c.env, ip)
-  c.set('loginRateLimitState', state)
-
-  if (state && state.resetAt > Date.now() && state.count >= LOGIN_RATE_LIMIT_MAX_ATTEMPTS) {
+  if (!await reserveLoginAttempt(c.env, ip)) {
     return c.json(fail(ErrCode.RATE_LIMITED, 'too many login attempts'))
   }
 

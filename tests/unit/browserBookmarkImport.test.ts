@@ -26,6 +26,15 @@ describe('browser bookmark import', () => {
     ])
   })
 
+  it('assigns wide sibling folders without rescanning prior categories', () => {
+    const folders = Array.from({ length: 4000 }, (_, index) =>
+      `<DT><H3>Folder ${index}</H3><DL><p><DT><A HREF="https://item-${index}.example">Item ${index}</A></DL><p>`
+    ).join('')
+    const result = prepareBrowserBookmarkHtml(`<DL><p>${folders}</DL><p>`)
+    expect(result.categories).toBe(4000)
+    expect(result.payload.categories.at(-1)?.sort).toBe(3999)
+  })
+
   it('uses every H3 folder as a path-qualified category', () => {
     const exportedHtml = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
 <META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">

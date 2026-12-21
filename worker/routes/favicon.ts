@@ -20,13 +20,14 @@ const OVERALL_DEADLINE_MS = 6000
 const SITE_META_DEADLINE_MS = 4000
 const SITE_META_CACHE_SECONDS = 6 * 60 * 60
 
-async function canFetchIcon(url: string): Promise<boolean> {
+async function canFetchIcon(url: string, signal?: AbortSignal): Promise<boolean> {
   try {
     const { response: headResponse } = await fetchWithTimeout(url, {
       method: 'HEAD',
       headers: {
         Accept: ICON_ACCEPT,
       },
+      signal,
     })
 
     if (headResponse.ok) return true
@@ -41,6 +42,7 @@ async function canFetchIcon(url: string): Promise<boolean> {
         Accept: ICON_ACCEPT,
         Range: 'bytes=0-0',
       },
+      signal,
     })
 
     return getResponse.ok
@@ -83,14 +85,14 @@ faviconRoutes.get('/fetch-favicon', async (c) => {
   // 解析逻辑：对每个候选 origin（原始地址 + 父域名），
   // 依次尝试 站内 <link> → manifest.icons → /favicon.ico → 下一个 origin。
   // 所有 origin 都没找到时兜底 favicon.im。
-  async function resolveIcon(): Promise<string> {
+  async function resolveIcon(signal: AbortSignal): Promise<string> {
     const origins = faviconOrigins(targetUrl!)
     let fallbackHostname = targetUrl!.hostname
 
     for (const origin of origins) {
       const originUrl = origin === targetUrl!.origin ? targetUrl!.toString() : origin + '/'
 
-      const page = await fetchPageHtml(originUrl)
+      const page = await fetchPageHtml(originUrl, OVERALL_DEADLINE_MS, signal)
       if (page) {
         const finalUrl = new URL(page.finalUrl)
         // 只在首个 origin（用户输入地址）时用重定向落点域名作兜底
@@ -101,7 +103,7 @@ faviconRoutes.get('/fetch-favicon', async (c) => {
         if (page.html) {
           const candidates = extractIconCandidates(page.html, page.finalUrl).slice(0, 6)
           for (const candidate of candidates) {
-            if (await canFetchIcon(candidate)) {
+            if (await canFetchIcon(candidate, signal)) {
               return candidate
             }
           }
@@ -109,10 +111,10 @@ faviconRoutes.get('/fetch-favicon', async (c) => {
           // 页面没有可用 <link rel=icon> 时，再解析站点 manifest 里声明的图标。
           const manifestUrl = extractManifestUrl(page.html, page.finalUrl)
           if (manifestUrl) {
-            const manifest = await fetchManifestJson(manifestUrl)
+            const manifest = await fetchManifestJson(manifestUrl, OVERALL_DEADLINE_MS, signal)
             const icons = manifest ? extractManifestIcons(manifest, manifestUrl) : []
             for (const icon of icons) {
-              if (await canFetchIcon(icon.url)) {
+              if (await canFetchIcon(icon.url, signal)) {
                 return icon.url
               }
             }
@@ -121,7 +123,7 @@ faviconRoutes.get('/fetch-favicon', async (c) => {
       }
 
       const originFavicon = `${origin}/favicon.ico`
-      if (await canFetchIcon(originFavicon)) {
+      if (await canFetchIcon(originFavicon, signal)) {
         return originFavicon
       }
     }
@@ -129,17 +131,16 @@ faviconRoutes.get('/fetch-favicon', async (c) => {
     return buildFaviconImFallback(fallbackHostname)
   }
 
+  const controller = new AbortController()
+  const deadline = setTimeout(() => controller.abort(), OVERALL_DEADLINE_MS)
   try {
-    // 整体兜底：无论解析链多慢，最多 OVERALL_DEADLINE_MS 后返回 favicon.im 兜底，
-    // 避免前端「一键获取」按钮长时间转圈。
-    const deadline = new Promise<string>((resolve) =>
-      setTimeout(() => resolve(buildFaviconImFallback(targetUrl!.hostname)), OVERALL_DEADLINE_MS),
-    )
-    const icon = await Promise.race([resolveIcon(), deadline])
+    const icon = await resolveIcon(controller.signal)
     return c.json(ok<FaviconResp>({ icon }))
   } catch {
     // 任何异常也回退到 favicon.im 兜底，保证总能给出一个可用图标
     return c.json(ok<FaviconResp>({ icon: buildFaviconImFallback(targetUrl.hostname) }))
+  } finally {
+    clearTimeout(deadline)
   }
 })
 
@@ -170,8 +171,8 @@ faviconRoutes.get('/fetch-site-meta', async (c) => {
     final_url: requestedUrl,
   }
 
-  async function resolveSiteMeta(): Promise<SiteMetaResp> {
-    const page = await fetchPageHtml(requestedUrl)
+  async function resolveSiteMeta(signal: AbortSignal): Promise<SiteMetaResp> {
+    const page = await fetchPageHtml(requestedUrl, SITE_META_DEADLINE_MS, signal)
     if (!page) {
       return fallback
     }
@@ -183,13 +184,14 @@ faviconRoutes.get('/fetch-site-meta', async (c) => {
   }
 
   let meta = fallback
+  const controller = new AbortController()
+  const deadline = setTimeout(() => controller.abort(), SITE_META_DEADLINE_MS)
   try {
-    const deadline = new Promise<SiteMetaResp>((resolve) =>
-      setTimeout(() => resolve(fallback), SITE_META_DEADLINE_MS),
-    )
-    meta = await Promise.race([resolveSiteMeta(), deadline])
+    meta = await resolveSiteMeta(controller.signal)
   } catch {
     meta = fallback
+  } finally {
+    clearTimeout(deadline)
   }
 
   // 只缓存真正解析出内容的结果：域名兜底通常意味着这次抓取失败或被拦，

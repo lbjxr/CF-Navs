@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createSqliteD1 as createProdD1 } from '../../server/sqliteD1'
@@ -53,10 +53,21 @@ describe('D1 导出导入（阶段 6）', () => {
     handle.close()
   })
 
-  it('坏导出整体回滚：不留半截数据', () => {
+  it('rejects a syntactically valid export missing core tables', () => {
     const target = tmpTarget()
-    const bad = `${schemaSql}\nINSERT INTO categories (id, title, created_at) VALUES (1, '半截', 1);\nINSERT INTO nope VALUES (1);`
+    const report = importD1Export('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);', target)
+    expect(report.integrity).toBe('ok')
+    expect(report.tables.settings).toBe(0)
+    expect(report.tables.categories).toBe(-1)
+    expect(report.tables.bookmarks).toBe(-1)
+  })
+
+  it('removes a failed new target so the import can be retried', () => {
+    const target = tmpTarget()
+    const bad = `${schemaSql}\nINSERT INTO nope VALUES (1);`
     expect(() => importD1Export(bad, target)).toThrow()
+    expect(existsSync(target)).toBe(false)
+    expect(() => importD1Export(fakeExport(), target)).not.toThrow()
   })
 
   it('外键损坏的导出会在报告里暴露', () => {

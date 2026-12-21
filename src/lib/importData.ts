@@ -239,6 +239,7 @@ export function prepareBrowserBookmarkHtml(text: string): PreparedImport {
 
   const rootByTitle = new Map<string, Category>()
   const childByPath = new Map<string, Category>()
+  const nextChildSort = new Map<number, number>()
   const nextSort = new Map<number, number>()
   function attribute(tag: string, name: string): string {
     const match = tag.match(new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'))
@@ -272,7 +273,8 @@ export function prepareBrowserBookmarkHtml(text: string): PreparedImport {
     const key = `${root.id}:${childTitle.toLowerCase()}`
     const existing = childByPath.get(key)
     if (existing) return existing
-    const siblingSort = [...childByPath.values()].filter((category) => category.parent_id === root.id).length
+    const siblingSort = nextChildSort.get(root.id) ?? 0
+    nextChildSort.set(root.id, siblingSort + 1)
     const category: Category = {
       id: nextCategoryId++,
       parent_id: root.id,

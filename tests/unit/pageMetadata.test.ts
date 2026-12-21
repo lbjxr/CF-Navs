@@ -406,8 +406,10 @@ describe('pageMetadata outbound target filtering', () => {
     expect(parseTargetUrl('http://[0:0:0:0:0:0:0:1]/')).toBeNull()
   })
 
-  it('blocks IPv4-mapped IPv6 loopback', () => {
-    expect(isBlockedFetchHostname('[::ffff:127.0.0.1]')).toBe(true)
+  it('blocks IPv4-mapped IPv6 loopback after URL normalization', () => {
+    const target = 'http://[::ffff:127.0.0.1]/'
+    expect(new URL(target).hostname).toBe('[::ffff:7f00:1]')
+    expect(parseTargetUrl(target)).toBeNull()
     expect(isBlockedFetchHostname('[::ffff:8.8.8.8]')).toBe(false)
   })
 

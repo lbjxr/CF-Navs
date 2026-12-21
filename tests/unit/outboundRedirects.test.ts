@@ -102,6 +102,19 @@ describe('outbound callers use the guarded redirect path', () => {
     expect(page?.html).toContain('<title>A</title>')
   })
 
+  it('stops reading an HTML body when the fetch deadline expires after headers', async () => {
+    const calls: Call[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+      calls.push({ url, method: init.method ?? 'GET', redirect: init.redirect })
+      return new Response(new ReadableStream<Uint8Array>({ pull() {} }), {
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      })
+    }))
+
+    await expect(fetchPageHtml('https://a.example/', 10)).resolves.toBeNull()
+    expect(calls).toHaveLength(1)
+  })
+
   it('fetchPageHtml returns null instead of reading an internal redirect target', async () => {
     const calls = stubRoutes({ 'https://a.example/': redirect('http://169.254.169.254/latest/meta-data') })
     expect(await fetchPageHtml('https://a.example/')).toBeNull()

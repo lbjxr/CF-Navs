@@ -45,7 +45,8 @@
 - 会话是无状态 JWT，payload 为 `{ username, exp, jti }`。`jti` 保证同一毫秒内的两次登录也会签出不同 token，否则「退出这台设备」会连带撤销另一台。
 - `POST /api/logout` 把当前 token 的 SHA-256 摘要写入 KV `revoked:<sha256>`，TTL 为 `max(60 秒, token 剩余寿命)`，以满足 KV `expirationTtl` 的下限。用摘要而不是 token 本身做 key，避免 KV 被 dump 时泄露仍在有效期内的 token。其它 isolate 上最多 15 秒后才感知到撤销，这是内存缓存换来的固定窗口。撤销名单是「退出登录」的**全部实质**，写不进去就等于没退，因此该接口用 `LogoutResp` 把结果显式告知调用方，不再一律返回纯成功——三种结果见「认证接口」小节。
 - 修改密码和凭据重置走 `rotateJwtSecret`，一次性作废全部会话；新密码哈希与新的 JWT 签名密钥写在**同一条** settings upsert 里（`POST /api/password`、`POST /api/recover`），不会出现「密码已改、旧 token 仍有效」的中间态。
-- KV `SESSION` 绑定当前只用于登录限流（`rl:login:*`）和会话撤销名单（`revoked:*`），不再存储会话本身。点击计数限流已改用 D1 表 `click_rate_limits`（见下文点击计数说明），不再读写 KV。
+- KV `SESSION` 绑定当前只用于会话撤销名单（`revoked:*`），不再存储会话本身；登录失败限流与点击计数限流都存于 D1 表（分别为 `install_rate_limits` 与 `click_rate_limits`）。
+- **登录失败限流**使用 D1 的 `install_rate_limits` 表和原子 upsert；每个来源 IP 10 分钟最多 5 次失败，多个并发请求不会覆盖彼此的计数。登录成功后清除该 IP 的失败记录。
 - **缺 `SESSION` 绑定时的行为按「正确性是否依赖它」分两类**（判定统一在 `worker/lib/sessionStore.ts` 的 `hasSessionBinding`，要求 `get`/`put`/`delete` 三个方法都存在）：
   - **鉴权与登录 fail-closed**：`validateSession` 拒绝会话（受保护端点因此 401 / `code=1001`），`POST /api/login` 返回 `code=1500` + `required SESSION binding is unavailable`。撤销名单不可用时不能静默放行——那等于「撤销名单不存在」而调用方无从得知。缺绑定是确定性的配置错误，`/install` 本来就以 `bindings_missing` 拒绝安装。
   - `POST /api/public/bookmarks/:id/click` 不依赖 `SESSION` 绑定：其限流存于 D1，限流语句失败时仍按 best-effort 跳过限流**继续计数**（限流失效只是计数偏高，拒绝匿名点击会让公开首页的正常功能坏掉）。

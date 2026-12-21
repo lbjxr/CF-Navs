@@ -16,7 +16,7 @@ if (existsSync(targetPath)) {
 
 const report = importD1Export(readFileSync(sqlPath, 'utf8'), targetPath)
 console.log(JSON.stringify(report, null, 2))
-if (report.integrity !== 'ok' || report.foreignKeyViolations > 0) {
+if (report.integrity !== 'ok' || report.foreignKeyViolations > 0 || report.missingCoreTables.length > 0) {
   console.error('校验未通过：请勿将该数据库用于生产。')
   process.exit(1)
 }

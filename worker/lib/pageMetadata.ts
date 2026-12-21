@@ -42,14 +42,22 @@ function indexOfAsciiSequence(
 export async function readHtmlHeadBytes(
   stream: ReadableStream<Uint8Array>,
   maxBytes = MAX_HTML_BYTES,
+  signal?: AbortSignal,
 ): Promise<Uint8Array> {
   const reader = stream.getReader()
   const buffer = new Uint8Array(maxBytes)
   let length = 0
+  let onAbort: (() => void) | undefined
+  const aborted = signal ? new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+    if (signal.aborted) onAbort()
+    else signal.addEventListener('abort', onAbort, { once: true })
+  }) : null
 
   try {
     while (length < maxBytes) {
-      const { done, value } = await reader.read()
+      const read = reader.read()
+      const { done, value } = await (aborted ? Promise.race([read, aborted]) : read)
       if (done) break
       if (!value || value.length === 0) continue
 
@@ -61,6 +69,7 @@ export async function readHtmlHeadBytes(
       if (indexOfAsciiSequence(buffer, HEAD_END, searchFrom, length) >= 0) break
     }
   } finally {
+    if (signal && onAbort) signal.removeEventListener('abort', onAbort)
     // 有意吞掉：读够 <head> 后提前释放连接，流已结束 / 已出错时取消失败无需处理。
     void reader.cancel().catch(() => undefined)
   }
@@ -73,9 +82,8 @@ export type PageFetchResult = {
   finalUrl: string
 }
 
-// 带超时的出网 fetch：避免某个上游连接挂起导致整个请求长时间卡住。
-// 注意 fetch 在响应头到达时就 resolve，所以这个超时不覆盖读 body 的过程；
-// 调用方需要自己再套一层整体 deadline。
+// 带超时的出网 fetch：适合只需要响应头的探测请求。
+// 需要读取正文的调用方自行保留 AbortController 到正文读取结束。
 // 重定向一律经 fetchFollowingSafeRedirects 手动跟随并逐跳过滤（SSRF）；
 // 目标被拒绝时抛 BlockedFetchTargetError，调用方的既有 catch 按失败处理。
 export async function fetchWithTimeout(
@@ -124,9 +132,14 @@ function isBlockedIpv6(hostname: string): boolean {
   const address = hostname.slice(1, -1)
   if (address === '::1' || address === '::') return true
 
-  // IPv4-mapped / IPv4-compatible，例如 ::ffff:127.0.0.1
-  const mapped = address.match(/^::(?:ffff:)?(\d{1,3}(?:\.\d{1,3}){3})$/)
-  if (mapped) return isBlockedIpv4(mapped[1])
+  // URL normalizes IPv4-mapped and compatible literals to two hexadecimal groups.
+  const mapped = address.match(/^::(?:ffff:)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/)
+  if (mapped) {
+    const high = Number.parseInt(mapped[1], 16)
+    const low = Number.parseInt(mapped[2], 16)
+    const ipv4 = `${high >>> 8}.${high & 255}.${low >>> 8}.${low & 255}`
+    return isBlockedIpv4(ipv4)
+  }
 
   const head = address.split(':')[0]
   if (!head) return false
@@ -421,18 +434,26 @@ export function decodeHtmlBytes(input: ArrayBuffer | Uint8Array, contentType: st
   return createDecoder(extractCharsetLabel(contentType, head)).decode(body)
 }
 
-export async function fetchPageHtml(url: string): Promise<PageFetchResult | null> {
+export async function fetchPageHtml(url: string, timeoutMs = FETCH_TIMEOUT_MS, parentSignal?: AbortSignal): Promise<PageFetchResult | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let abortFromParent: (() => void) | undefined
   try {
-    const { response, finalUrl } = await fetchWithTimeout(url, {
+    const controller = new AbortController()
+    abortFromParent = () => controller.abort(parentSignal?.reason)
+    parentSignal?.addEventListener('abort', abortFromParent, { once: true })
+    timer = setTimeout(() => controller.abort(), timeoutMs)
+    const { response, finalUrl } = await fetchFollowingSafeRedirects(url, {
       headers: {
         Accept: HTML_ACCEPT,
         // Workers 默认不带 UA，部分站点直接 403，会同时拖低图标和标题命中率。
         'User-Agent': 'Mozilla/5.0 (compatible; CF-Navs/1.0)',
         'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
       },
+      signal: controller.signal,
     })
 
     if (!response.ok) {
+      clearTimeout(timer)
       return { html: null, finalUrl }
     }
 
@@ -442,17 +463,22 @@ export async function fetchPageHtml(url: string): Promise<PageFetchResult | null
       !normalizedContentType.includes('text/html') &&
       !normalizedContentType.includes('application/xhtml+xml')
     ) {
+      clearTimeout(timer)
       return { html: null, finalUrl }
     }
 
     // 只读到 </head> 就断开；没有 body 流时退回一次性读取。
     const bytes = response.body
-      ? await readHtmlHeadBytes(response.body)
+      ? await readHtmlHeadBytes(response.body, MAX_HTML_BYTES, controller.signal)
       : new Uint8Array(await response.arrayBuffer())
+    clearTimeout(timer)
 
     return { html: decodeHtmlBytes(bytes, contentType), finalUrl }
   } catch {
     return null
+  } finally {
+    if (timer) clearTimeout(timer)
+    if (parentSignal && abortFromParent) parentSignal.removeEventListener('abort', abortFromParent)
   }
 }
 

@@ -24,7 +24,6 @@ export interface Variables {
   // 认证中间件校验通过的会话过期时间。退出登录用它算撤销名单的 TTL，
   // 省掉一次重复的 JWT 校验和 KV 读取。
   sessionExpiresAt: number
-  loginRateLimitState: LoginRateLimitState | null
   // authRequired 在本请求内已校验通过。受保护子应用统一挂了 authRequired，个别路由模块
   // 仍保留逐路由的 authRequired 作为纵深防御（模块被单独挂载或单测时仍受保护），
   // 有了这个标记第二次调用直接放行，不重复校验。

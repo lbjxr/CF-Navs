@@ -1,8 +1,9 @@
 import { Hono } from 'hono'
 import { ErrCode } from '../../shared/types'
 import { consumeErrorReportQuota } from '../lib/errorReportRateLimit'
-import { exceedsErrorReportBodyLimit, normalizeErrorReportPayload } from '../lib/errorReportValidation'
+import { exceedsErrorReportBodyLimit, MAX_ERROR_REPORT_BODY_BYTES, normalizeErrorReportPayload } from '../lib/errorReportValidation'
 import { fail, ok } from '../lib/response'
+import { readBoundedBody } from '../lib/boundedBody'
 import type { HonoEnv } from '../types'
 
 const app = new Hono<HonoEnv>()
@@ -13,15 +14,13 @@ app.post('/error-report', async (c) => {
     return c.json(fail(ErrCode.BAD_REQUEST, 'error report payload too large'), 413)
   }
 
-  // 有意降级：读不出正文（客户端中断等）按空正文处理，随后的 JSON 校验返回 400，不进 onError。
-  const rawBody = await c.req.text().catch(() => '')
-  if (exceedsErrorReportBodyLimit(declaredLength, rawBody)) {
-    return c.json(fail(ErrCode.BAD_REQUEST, 'error report payload too large'), 413)
-  }
+  // 有意降级：读不出正文按空正文处理；正文流在超过限制时会立即取消。
+  const bytes = await readBoundedBody(c.req.raw.body, MAX_ERROR_REPORT_BODY_BYTES).catch(() => null)
+  if (!bytes) return c.json(fail(ErrCode.BAD_REQUEST, 'error report payload too large'), 413)
 
   let body: unknown
   try {
-    body = JSON.parse(rawBody)
+    body = JSON.parse(new TextDecoder().decode(bytes))
   } catch {
     return c.json(fail(ErrCode.BAD_REQUEST, 'invalid error report payload'), 400)
   }

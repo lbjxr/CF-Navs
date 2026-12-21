@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
+import { Hono } from 'hono'
+import type { HonoEnv } from '../../worker/types'
 import {
   MAX_BATCH_IDS,
   MAX_SORT_IDS,
@@ -7,7 +9,37 @@ import {
   isOptionalString,
   parseBatchIds,
   parseSortIds,
+  readJson,
 } from '../../worker/lib/routeHelpers'
+
+describe('bounded JSON request bodies', () => {
+  it('rejects a declared oversized body', async () => {
+    const app = new Hono<HonoEnv>()
+    app.post('/', async (c) => c.json({ value: await readJson(c, 4) }))
+    const response = await app.request('https://app.test/', {
+      method: 'POST',
+      body: '{"x":1}',
+    })
+    expect(await response.json()).toEqual({ value: null })
+  })
+
+  it('rejects an oversized streamed body when content-length is absent', async () => {
+    const app = new Hono<HonoEnv>()
+    app.post('/', async (c) => c.json({ value: await readJson(c, 4) }))
+    const request = new Request('https://app.test/', {
+      method: 'POST',
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"x":1}'))
+          controller.close()
+        },
+      }),
+      duplex: 'half',
+    } as RequestInit)
+    const response = await app.fetch(request)
+    expect(await response.json()).toEqual({ value: null })
+  })
+})
 
 describe('route helper predicates', () => {
   it('recognizes non-empty strings', () => {

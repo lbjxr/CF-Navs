@@ -1,12 +1,14 @@
 import { Hono } from 'hono'
-import { type ImportReq, type ImportResp } from '../../shared/types'
+import { ErrCode, type ImportReq, type ImportResp } from '../../shared/types'
 import { getAdminData, getSettings, importData, listBookmarksWithIconBlobs, listCategories } from '../lib/db'
 import { mergeImportData } from '../lib/db/importMerge'
 import { validateImportPayload } from '../lib/importValidation'
 import { badRequest, readJson, serverError } from '../lib/routeHelpers'
+import { fail } from '../lib/response'
 import { createMutationReceipt } from '../lib/db/mutation'
 import { mutationJson } from '../lib/mutationResponse'
 import type { HonoEnv } from '../types'
+import { getSiteConfigWithDataVersion } from '../lib/db/settings'
 
 export const dataRoutes = new Hono<HonoEnv>()
 
@@ -18,8 +20,11 @@ dataRoutes.post('/import', async (c) => {
 
   try {
     const current = payload.mode === 'merge'
-      ? await Promise.all([listCategories(c.env.DB), listBookmarksWithIconBlobs(c.env.DB), getSettings(c.env.DB)]).then(([categories, bookmarks, settings]) => ({ categories, bookmarks, settings }))
+      ? await Promise.all([listCategories(c.env.DB), listBookmarksWithIconBlobs(c.env.DB), getSettings(c.env.DB), getSiteConfigWithDataVersion(c.env.DB)]).then(([categories, bookmarks, settings, version]) => ({ categories, bookmarks, settings, version: version.version }))
       : null
+    if (current && (await getSiteConfigWithDataVersion(c.env.DB)).version !== current.version) {
+      return c.json(fail(ErrCode.CONFLICT, 'data changed during import; refresh and retry'))
+    }
     const merged = current ? mergeImportData(current, payload) : null
     const receipt = createMutationReceipt()
     const result = await importData(c.env.DB, merged?.payload ?? {

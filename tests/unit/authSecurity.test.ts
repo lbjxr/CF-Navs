@@ -1,6 +1,26 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { createSqliteD1 } from '../helpers/d1Sqlite'
+import { consumeInstallAttempt, ensureInstallRateLimitTable } from '../../worker/lib/installRateLimit'
 import { extractBearerToken } from '../../worker/middleware/auth'
 import { getSessionTtlSeconds, isValidNewPassword } from '../../worker/routes/auth'
+
+const schema = readFileSync(new URL('../../schema.sql', import.meta.url), 'utf8')
+
+describe('atomic login attempt rate limit', () => {
+  it('limits after five concurrent request slots and preserves the count', async () => {
+    const instance = createSqliteD1(schema)
+    try {
+      await ensureInstallRateLimitTable(instance.db)
+      const outcomes = await Promise.all(Array.from({ length: 8 }, () => consumeInstallAttempt(instance.db, 'login:203.0.113.3')))
+      expect(outcomes.filter(Boolean)).toHaveLength(3)
+      const row = instance.sqlite.prepare('SELECT count FROM install_rate_limits WHERE client_key = ?').get('login:203.0.113.3') as { count: number }
+      expect(row.count).toBe(8)
+    } finally {
+      instance.close()
+    }
+  })
+})
 
 describe('extractBearerToken', () => {
   it('returns null for null, undefined, or empty Authorization', () => {

@@ -39,13 +39,26 @@ function normalizeBaseUrl(value) {
   return String(value || '').trim().replace(/\/+$/, '')
 }
 
+function isAllowedBaseUrl(value) {
+  try {
+    const url = new URL(value)
+    const loopback = url.hostname === 'localhost' || url.hostname.endsWith('.localhost') ||
+      /^127(?:\.\d{1,3}){3}$/.test(url.hostname) || url.hostname === '[::1]'
+    return !url.username && !url.password && (url.protocol === 'https:' || (url.protocol === 'http:' && loopback))
+  } catch {
+    return false
+  }
+}
+
 async function getConfig() {
   const stored = await chrome.storage.local.get(DEFAULT_CONFIG)
   return { ...DEFAULT_CONFIG, ...stored, baseUrl: normalizeBaseUrl(stored.baseUrl) }
 }
 
 async function login(baseUrl, username, password) {
-  const response = await fetch(`${normalizeBaseUrl(baseUrl)}/api/login`, {
+  baseUrl = normalizeBaseUrl(baseUrl)
+  if (!isAllowedBaseUrl(baseUrl)) throw new Error('远程导航页必须使用 HTTPS')
+  const response = await fetch(`${baseUrl}/api/login`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify({ username: String(username || '').trim(), password }),
@@ -60,6 +73,7 @@ async function login(baseUrl, username, password) {
 async function apiRequest(path, options = {}) {
   const config = await getConfig()
   if (!config.enabled || !config.baseUrl || !config.token) throw new Error('请先登录并开启同步')
+  if (!isAllowedBaseUrl(config.baseUrl)) throw new Error('远程导航页必须使用 HTTPS')
 
   if (config.expiresAt && config.expiresAt <= Date.now()) {
     await chrome.storage.local.set({ token: '', expiresAt: 0 })

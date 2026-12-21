@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createSqliteD1 as createTestD1 } from '../helpers/d1Sqlite'
@@ -135,7 +135,9 @@ describe('sqliteD1 双适配器差分', () => {
       .prepare('INSERT INTO categories (title, created_at) VALUES (?, ?)')
       .bind('备份分类', 1)
       .run()
-    const target = join(dir, 'backup.db')
+    const targetDir = join(dir, 'backups')
+    mkdirSync(targetDir)
+    const target = join(targetDir, 'backup.db')
     handle.backup(target)
 
     const restored = createProductionD1(target)
