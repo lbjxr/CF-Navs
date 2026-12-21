@@ -20,3 +20,13 @@ export const PUBLIC_DATA_SETTINGS_LIST_SQL = `SELECT key, value FROM settings WH
   .join(',')})`
 
 export const DATA_VERSION_KEY = 'data_version'
+
+/**
+ * 公开模式闸门的 SQL 片段：settings.public_mode 存的是 JSON 文本（"true" / "false"）。
+ * 只有合法 JSON true 才算公开；缺行、非 JSON 或其它值一律按不可见处理（fail-closed）。
+ * 用于把公开模式检查折进已有的可见性查询，避免每个匿名图标请求多一次 D1 往返。
+ */
+export const PUBLIC_MODE_IS_ENABLED_SQL = `COALESCE((
+  SELECT CASE WHEN json_valid(value) THEN json_type(value) = 'true' ELSE 0 END
+  FROM settings WHERE key = 'public_mode'
+), 0) = 1`

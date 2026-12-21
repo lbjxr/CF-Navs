@@ -221,12 +221,10 @@ function objectIconHandler(
       authorized = access.authorized
       // The authoritative ancestor/privacy check precedes every shared-cache lookup.
       // Invisible and unknown objects return the same uncached response.
-      if (!authorized) {
-        // 公开模式关闭时站点仅登录可见：匿名请求与对象不可见走同一响应，不泄露图标或标题前缀。
-        const settings = await getSettingValues(c.env.DB, ['public_mode'])
-        if (settings.get('public_mode') !== true || !await anonymouslyVisible(c.env.DB, id)) {
-          return fallbackIconResponse('', '', ICON_FAILURE_CACHE)
-        }
+      // The public-mode gate lives inside that visibility query, so a private site
+      // still answers anonymously without a second D1 round trip per icon.
+      if (!authorized && !await anonymouslyVisible(c.env.DB, id)) {
+        return fallbackIconResponse('', '', ICON_FAILURE_CACHE)
       }
       const cached = access.cacheKey ? await getCachedResponse(access.cacheKey) : undefined
       return cached ?? await serve(c, id, access)

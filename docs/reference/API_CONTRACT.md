@@ -75,7 +75,7 @@
 
 `/api/error-report` 接收前端运行时错误上报，payload 为 `{ errors: ErrorReportEntry[] }` 或单个 `ErrorReportEntry`。该接口不要求登录，但限制请求体为 16 KB、单批最多 10 条，并对消息、分类、URL 和行列字段做类型与长度归一化；有效请求通过 D1 原子计数按来源 IP 限制为每分钟 12 次，已封禁来源可由当前 Worker isolate 内存快速拒绝。超大请求返回 HTTP 413，高频请求返回 HTTP 429，无效 JSON 或无有效条目返回 HTTP 400。Worker 只把有限字段写入 `console.error`，响应中的 `received` 表示实际接收条数；前端会对同一错误做 60 秒去重，且上报失败不得影响页面主流程。限流计数表 `error_report_rate_limits` 由 `schema.sql` 安装时创建，旧库由版本化迁移第 5 步补建；该接口在计数前先跑一次 `ensureSchema`，因此升级后的实例不会因为「no such table」让每次上报都失败。
 
-`POST /api/public/bookmarks/:id/click` 由首页在打开书签时调用，成功后将对应 `click_count` 加一。每个 IP 与书签 ID 组合在 10 分钟内最多计数 3 次，超过后仍返回成功但不重复增加计数；书签不存在、为私密书签，**或站点公开模式关闭**时返回 HTTP 404（公开模式关闭时用与「书签不存在」相同的响应体，不泄露对象是否存在）。点击计数不会提升 `data_version`，后台访问分析打开时会强制刷新后台聚合数据。限流计数存于 D1 表 `click_rate_limits`（`schema.sql` 安装时创建，旧库由版本化迁移第 3 步补建，缺表时经 schema 重试自动迁移），与计数更新放在**同一个 D1 batch**：只为存在且公开的书签建计数行；计数在上限 +1 处饱和，超限后的重复点击不再产生写入；过期行在每次 batch 开头按 `reset_at` 索引清理。限流 batch 因其它原因失败时退回为不限流的单条计数。
+`POST /api/public/bookmarks/:id/click` 由首页在打开书签时调用，成功后将对应 `click_count` 加一。每个 IP 与书签 ID 组合在 10 分钟内最多计数 3 次，超过后仍返回成功但不重复增加计数；书签不存在、为私密书签，**或站点公开模式关闭**时返回 HTTP 404（公开模式关闭时用与「书签不存在」相同的响应体，不泄露对象是否存在）。公开模式是同一条语句里的标量子查询（`settings.public_mode`），与计数写入一起判定，因此这个接口不额外多读一次 settings。点击计数不会提升 `data_version`，后台访问分析打开时会强制刷新后台聚合数据。限流计数存于 D1 表 `click_rate_limits`（`schema.sql` 安装时创建，旧库由版本化迁移第 3 步补建，缺表时经 schema 重试自动迁移），与计数更新放在**同一个 D1 batch**：只为存在且公开的书签建计数行；计数在上限 +1 处饱和，超限后的重复点击不再产生写入；过期行在每次 batch 开头按 `reset_at` 索引清理。限流 batch 因其它原因失败时退回为不限流的单条计数。
 
 ## 安装接口
 
@@ -208,13 +208,13 @@ Chrome/Edge 扩展通过 `OPTIONS /api/categories` 预检后读取此列表；CO
 | GET | `/api/fetch-favicon?url=` | 登录 | 服务端依次解析目标站 `<link rel="icon">`、Web App Manifest `icons[]`、`/favicon.ico`，失败或超时回退 `favicon.im`。整体 6 秒 deadline 会真正取消在途的候选探测、页面抓取与 manifest 抓取，挂死的目标在 deadline 到达时回退 `favicon.im`，不会持续数十秒 |
 | GET | `/api/iconify-search?query=` | 登录 | 搜索 Iconify 候选并返回预览地址 |
 | GET | `/api/icon-access` | 登录 | 签发后台预览私密对象图标用的短期授权，返回 `IconAccessResp`。响应 `private, no-store` |
-| GET | `/api/icon/:id` | 无 | 书签图标代理。匿名请求先读取 `public_mode` 与目标书签及所属分类祖先链做当前可见性判定，再允许命中 Cloudflare edge cache；不可见/未知对象返回不含标题与域名的 `no-store` 文字兜底，公开对象 cache miss 时读取图标地址、标题与 D1 中缓存的 `icon_blob`，无 blob 时按书签保存的 HTTP(S) 图标地址服务端抓取并写回 D1 |
-| GET | `/api/category-icon/:id` | 无 | 分类图标代理。匿名请求先读取 `public_mode` 与目标分类及祖先链做当前可见性判定，再允许命中 Cloudflare edge cache；不可见/未知对象返回 `no-store` 文字兜底，公开对象 cache miss 时服务端抓取 HTTP(S) 分类图标。Service Worker 不再 cache-first 拦截该路径 |
+| GET | `/api/icon/:id` | 无 | 书签图标代理。匿名请求用一次 D1 往返读取目标书签、所属分类祖先链与站点公开模式做当前可见性判定，再允许命中 Cloudflare edge cache；不可见/未知对象返回不含标题与域名的 `no-store` 文字兜底，公开对象 cache miss 时读取图标地址、标题与 D1 中缓存的 `icon_blob`，无 blob 时按书签保存的 HTTP(S) 图标地址服务端抓取并写回 D1 |
+| GET | `/api/category-icon/:id` | 无 | 分类图标代理。匿名请求用一次 D1 往返读取目标分类、祖先链与站点公开模式做当前可见性判定，再允许命中 Cloudflare edge cache；不可见/未知对象返回 `no-store` 文字兜底，公开对象 cache miss 时服务端抓取 HTTP(S) 分类图标。Service Worker 不再 cache-first 拦截该路径 |
 | GET | `/api/iconify/:set/:name.svg` | 无 | Iconify 图标预览代理。新增/编辑书签弹窗通过该同源代理预览，成功响应可被 Cloudflare edge cache 复用；失败时返回临时 SVG 文字图标并带 `X-Icon-Fallback: 1`（缓存策略见下方「图标抓取失败的两种兜底」）。图标名非法（含畸形百分号编码）返回 HTTP 400 的纯文本兜底，不是服务端错误 |
 
 **图标端点的匿名可见性规则。** `/api/icon/:id` 与 `/api/category-icon/:id` 按可猜测的整数 ID 寻址且不要求登录，因此两者都在**共享 edge cache 命中之前**做当前可见性判定，口径与 `/api/public/data` 完全一致：私密书签不可见；公开书签只要挂在私密分类（或私密分类的后代）下同样不可见；私密分类及其后代不可见；分类缺失、祖先链循环或无法读取权威元数据也按不可见处理。层级规则复用 `getPublicCategoryIds` 的祖先链遍历。被拒绝的请求返回**不含标题与域名**、`Cache-Control: no-store` 的兜底 SVG，与「ID 不存在」的响应完全一致，不提供存在性或内容线索。
 
-**公开模式关闭时站点仅登录可见。** 匿名请求先读一次 `public_mode`：`public_mode !== true` 时直接走与「对象不可见」完全相同的兜底路径（同一份无标题、无域名的 SVG，`Cache-Control: no-store`），且在 edge cache 命中查询之前就返回，不读对象元数据。私有站点因此不泄露图标、不泄露标题前缀，也不泄露 id 是否存在；`key` 授权路径不受此限制，签名合法时仍返回真实私密图标。
+**公开模式关闭时站点仅登录可见。** 公开模式是可见性判定的一部分（`settings.public_mode` 的标量子查询，与祖先链判定同一条语句、同一次往返）：`public_mode` 不是 JSON `true` 时（缺行、非法值、`false`）匿名请求直接走与「对象不可见」完全相同的兜底路径（同一份无标题、无域名的 SVG，`Cache-Control: no-store`），且在 edge cache 命中查询之前就返回。私有站点因此不泄露图标、不泄露标题前缀，也不泄露 id 是否存在；`key` 授权路径不受此限制，签名合法时仍返回真实私密图标。
 
 **编辑弹窗的自动图标不会覆盖用户选择。** 书签编辑弹窗自动获取图标（`GET /api/fetch-favicon`）的响应只在请求期间网址与图标选择都未变化时才会自动选中：用户改了网址，或在等待期间手动选了其它图标，晚到的响应只保留为候选，不覆盖当前选择。
 

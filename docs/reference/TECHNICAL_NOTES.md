@@ -22,7 +22,7 @@ CF-Navs 支持多种图标来源：
 - `GET /api/category-icon/:id`
 - `GET /api/iconify/:set/:name.svg`
 
-- `/api/icon/:id` 与 `/api/category-icon/:id` 主要保留为后台预览、兼容和兜底代理。匿名请求先读一次 `public_mode`，再过当前可见性 gate，然后才优先读取 Cloudflare edge cache；公开模式关闭时匿名请求与「对象不可见」返回完全相同的无身份兜底，私有站点不泄露图标、标题前缀与 id 存在性。Worker 将公开 edge 响应写入 `caches.default`，但返回浏览器前统一改成 `Cache-Control: no-store`，避免共享域名的 Zone Browser Cache TTL 覆盖 `max-age=0` 后在客户端保存可撤回图标。分类图标与 Iconify 预览同样区分失败类型：永久缺失可短时使用 edge fallback，超时/网络错误/429/5xx 等瞬时失败返回 `no-store`，避免浏览器、edge 或 Service Worker 把临时文字图标钉住。
+- `/api/icon/:id` 与 `/api/category-icon/:id` 主要保留为后台预览、兼容和兜底代理。匿名请求用一次 D1 往返同时读当前可见性 gate 与站点公开模式（同一语句里的标量子查询），然后才优先读取 Cloudflare edge cache；公开模式关闭时匿名请求与「对象不可见」返回完全相同的无身份兜底，私有站点不泄露图标、标题前缀与 id 存在性。Worker 将公开 edge 响应写入 `caches.default`，但返回浏览器前统一改成 `Cache-Control: no-store`，避免共享域名的 Zone Browser Cache TTL 覆盖 `max-age=0` 后在客户端保存可撤回图标。分类图标与 Iconify 预览同样区分失败类型：永久缺失可短时使用 edge fallback，超时/网络错误/429/5xx 等瞬时失败返回 `no-store`，避免浏览器、edge 或 Service Worker 把临时文字图标钉住。
 - 本地图标库：每个对象一条，版本为去掉 `key` 的代理 URL；无总量上限 / LRU，单图 > 512 KiB 不落盘，配额满退回内存；全局 `icon_epoch` 变化时清理已不存在的对象，登出只删私密条目。
 
 图标相关 worker 逻辑按职责拆分：

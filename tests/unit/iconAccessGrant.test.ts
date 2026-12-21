@@ -58,11 +58,11 @@ function createDb(rows: {
                 const id = Number(args[0])
                 const bookmark = rows.bookmarks.find((item) => item.id === id)
                 return {
-                  visible: bookmark && bookmark.is_private !== 1 && categoryVisible(bookmark.category_id) ? 1 : 0,
+                  visible: publicMode && bookmark && bookmark.is_private !== 1 && categoryVisible(bookmark.category_id) ? 1 : 0,
                 }
               }
               if (sql.includes('WITH RECURSIVE') && sql.includes('FROM categories')) {
-                return { visible: categoryVisible(Number(args[0])) ? 1 : 0 }
+                return { visible: publicMode && categoryVisible(Number(args[0])) ? 1 : 0 }
               }
               if (sql.includes('FROM bookmarks WHERE id = ?')) {
                 const bookmark = rows.bookmarks.find((item) => item.id === Number(args[0]))

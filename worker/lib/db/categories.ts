@@ -1,7 +1,7 @@
 // 分类 CRUD、层级约束与同级排序
 
 import { type Category, type CategorySortReq, type CategoryUpsertReq } from '../../../shared/types'
-import { CATEGORY_LIST_SQL } from './sql'
+import { CATEGORY_LIST_SQL, PUBLIC_MODE_IS_ENABLED_SQL } from './sql'
 import { sortRowsByIds } from './sort'
 import { ensureSchema } from './schema'
 import { decodeVersionedIcon, iconContentRevision } from '../iconRevision'
@@ -33,6 +33,10 @@ export async function getCategory(db: D1Database, id: number): Promise<Category 
 /**
  * 分类图标匿名可见性闸门。只沿目标分类的祖先链查询，循环、缺失分类和私密祖先
  * 一律不可见；该结果必须在 shared edge cache 命中前得到。
+ *
+ * 公开模式是同一条语句里的标量子查询：站点只对登录可见时匿名请求一律不可见，
+ * 而每请求一次的权威读不能因此变成两次 D1 往返。
+ * public_mode 缺行或不是 JSON true 时按不可见处理（fail-closed）。
  */
 export async function isCategoryIconAnonymouslyVisible(db: D1Database, id: number): Promise<boolean> {
   await ensureSchema(db)
@@ -54,6 +58,7 @@ export async function isCategoryIconAnonymouslyVisible(db: D1Database, id: numbe
         SELECT CASE WHEN EXISTS (SELECT 1 FROM category_chain)
           AND EXISTS (SELECT 1 FROM category_chain WHERE parent_id IS NULL)
           AND NOT EXISTS (SELECT 1 FROM category_chain WHERE is_private = 1 OR cycle = 1)
+          AND ${PUBLIC_MODE_IS_ENABLED_SQL}
           THEN 1 ELSE 0 END AS visible
       `
     )
