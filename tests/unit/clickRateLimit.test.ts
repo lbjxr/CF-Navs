@@ -120,4 +120,19 @@ describe('POST /api/public/bookmarks/:id/click', () => {
     expect(clicks(instance)).toBe(0)
     expect(limiterRows(instance)).toEqual([])
   })
+
+  it('reports not found (not limited) while public_mode is off even for a saturated client', async () => {
+    // 该来源此前已被限流计数饱和，残留行仍在；公开模式关闭时必须返回「不存在」，
+    // 不能因为残留计数而误判成「已限流」并返回成功。
+    const instance = database()
+    const now = 3_000_000
+    for (let index = 0; index < CLICK_RATE_LIMIT_MAX; index++) {
+      expect(await recordBookmarkClick(instance.db, 1, '203.0.113.77', now + index)).toBe('counted')
+    }
+    expect(await recordBookmarkClick(instance.db, 1, '203.0.113.77', now + 10)).toBe('limited')
+    instance.sqlite.exec("UPDATE settings SET value = 'false' WHERE key = 'public_mode'")
+
+    expect(await recordBookmarkClick(instance.db, 1, '203.0.113.77', now + 2)).toBe('not_found')
+    expect(clicks(instance)).toBe(CLICK_RATE_LIMIT_MAX)
+  })
 })

@@ -37,10 +37,19 @@ async function recordWithRateLimit(db: D1Database, bookmarkId: number, clientKey
       WHERE id = ? AND is_private = 0 AND ${PUBLIC_MODE_IS_ENABLED_SQL}
         AND (SELECT count FROM click_rate_limits WHERE client_key = ?) <= ?
     `).bind(bookmarkId, clientKey, CLICK_RATE_LIMIT_MAX),
-    db.prepare('SELECT count FROM click_rate_limits WHERE client_key = ?').bind(clientKey),
+    // 公开模式与限流计数同批读出：站点只对登录可见时必须返回「不存在」，
+    // 不能因为该来源此前已被限流计数饱和（残留行）而误报「已限流」并返回成功。
+    db.prepare(`
+      SELECT
+        (SELECT count FROM click_rate_limits WHERE client_key = ?) AS count,
+        (SELECT CASE WHEN json_valid(value) THEN json_type(value) = 'true' ELSE 0 END
+         FROM settings WHERE key = 'public_mode') AS public_mode
+    `).bind(clientKey),
   ])
+  const row = state?.results?.[0] as { count?: number; public_mode?: number } | undefined
+  if (row?.public_mode !== 1) return 'not_found'
   if ((update?.meta?.changes ?? 0) > 0) return 'counted'
-  const count = Number((state?.results?.[0] as { count?: number } | undefined)?.count ?? 0)
+  const count = Number(row?.count ?? 0)
   return count > CLICK_RATE_LIMIT_MAX ? 'limited' : 'not_found'
 }
 
