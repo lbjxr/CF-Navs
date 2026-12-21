@@ -22,7 +22,7 @@ CF-Navs 支持多种图标来源：
 - `GET /api/category-icon/:id`
 - `GET /api/iconify/:set/:name.svg`
 
-- `/api/icon/:id` 与 `/api/category-icon/:id` 主要保留为后台预览、兼容和兜底代理。匿名请求先过当前可见性 gate，再优先读取 Cloudflare edge cache；Worker 将公开 edge 响应写入 `caches.default`，但返回浏览器前统一改成 `Cache-Control: no-store`，避免共享域名的 Zone Browser Cache TTL 覆盖 `max-age=0` 后在客户端保存可撤回图标。分类图标与 Iconify 预览同样区分失败类型：永久缺失可短时使用 edge fallback，超时/网络错误/429/5xx 等瞬时失败返回 `no-store`，避免浏览器、edge 或 Service Worker 把临时文字图标钉住。
+- `/api/icon/:id` 与 `/api/category-icon/:id` 主要保留为后台预览、兼容和兜底代理。匿名请求先读一次 `public_mode`，再过当前可见性 gate，然后才优先读取 Cloudflare edge cache；公开模式关闭时匿名请求与「对象不可见」返回完全相同的无身份兜底，私有站点不泄露图标、标题前缀与 id 存在性。Worker 将公开 edge 响应写入 `caches.default`，但返回浏览器前统一改成 `Cache-Control: no-store`，避免共享域名的 Zone Browser Cache TTL 覆盖 `max-age=0` 后在客户端保存可撤回图标。分类图标与 Iconify 预览同样区分失败类型：永久缺失可短时使用 edge fallback，超时/网络错误/429/5xx 等瞬时失败返回 `no-store`，避免浏览器、edge 或 Service Worker 把临时文字图标钉住。
 - 本地图标库：每个对象一条，版本为去掉 `key` 的代理 URL；无总量上限 / LRU，单图 > 512 KiB 不落盘，配额满退回内存；全局 `icon_epoch` 变化时清理已不存在的对象，登出只删私密条目。
 
 图标相关 worker 逻辑按职责拆分：
@@ -55,13 +55,13 @@ https://api.iconify.design/{set}/{name}.svg
 - `@iconify-icons/*`
 - `https://icon-sets.iconify.design/...`
 
-新增/编辑弹窗、后台预览和首页展示都会使用同源 `/api/iconify/*` 代理，便于 Cloudflare edge cache 复用同一份图标资源；标准 `https://api.iconify.design/*.svg` 仍作为规范化存储值和兼容外部资源路径保留。Service Worker 只对直接请求的、可读且不超过 512KB 的跨域 Iconify 资源按既有策略缓存，不持久化 `opaque` 响应。
+新增/编辑弹窗、后台预览和首页展示都会使用同源 `/api/iconify/*` 代理，便于 Cloudflare edge cache 复用同一份图标资源；标准 `https://api.iconify.design/*.svg` 仍作为规范化存储值和兼容外部资源路径保留。Service Worker 只对直接请求的、可读且不超过 512KB 的跨域 Iconify 资源按既有策略缓存，不持久化 `opaque` 响应。代理路径里的图标名做百分号解码，解码失败（畸形编码）按无效输入返回 HTTP 400 的纯文本兜底，不再以服务端错误的形式暴露。
 
 ## 首页设置预览与访问分析
 
 `SettingsHomePreview.svelte` 接收设置表单归一化后的当前值，使用固定的示例分类和书签复用首页标题、搜索、卡片和背景渲染逻辑。预览支持浅色/深色切换，并将自定义 CSS 与页脚 HTML 放入带严格 CSP 的隔离文档；预览容器使用 `inert`，不读取真实数据、不执行脚本，也不触发保存或公开访问副作用，因此只能作为未保存配置的视觉检查。
 
-首页打开书签时通过 `POST /api/public/bookmarks/:id/click` 累计点击次数。Worker 以 IP 与书签 ID 为粒度在 10 分钟内最多计数 3 次，点击计数不更新 `data_version`，避免让公开首页缓存整体失效。后台切换到“访问分析”标签时由外层强制刷新 `/api/admin/data`，分析面板在客户端计算总点击、已访问书签、Top 20 和零访问书签分页。
+首页打开书签时通过 `POST /api/public/bookmarks/:id/click` 累计点击次数。Worker 以 IP 与书签 ID 为粒度在 10 分钟内最多计数 3 次，点击计数不更新 `data_version`，避免让公开首页缓存整体失效。站点公开模式关闭时该接口对任何请求都返回 HTTP 404（与「书签不存在」同一体），私有站点不再暴露点击计数入口。后台切换到“访问分析”标签时由外层强制刷新 `/api/admin/data`，分析面板在客户端计算总点击、已访问书签、Top 20 和零访问书签分页。
 
 ## 描述显示策略
 
@@ -76,6 +76,8 @@ https://api.iconify.design/{set}/{name}.svg
 ## 浏览器书签导入
 
 标准 Netscape Bookmark HTML 在浏览器内转换为共享 `ImportReq`。只导入 HTTP(S) 链接，仅忽略已知的书签栏/其他书签导出容器；普通第一层文件夹保留为一级分类，第二层映射为二级分类，更深路径使用 `›` 压平进二级标题。合并模式按规范化完整路径匹配分类。Worker 对覆盖和合并结果统一执行分类 ID 重映射，先写一级、再写二级、最后写书签，同时重写 `parent_id` 和 `category_id`，整个 D1 batch 不会留下半次导入状态。
+
+`POST /api/import` 的请求体上限独立于其它 JSON 接口：32 MB（`MAX_IMPORT_BODY_BYTES`），其它接口 4 MB（`MAX_JSON_BODY_BYTES`）。导入的 `settings` 走与 `PUT /api/settings` 同一套类型与长度校验（`findSettingsPayloadError` / `findSettingsLengthError`），非法时返回 `code=1002` 并在 msg 中点名出问题的字段。导入保留书签 `click_count`，但不导入 `icon_revision` / `icon_write_epoch`：内容版本只认证本服务识别过的图片字节，备份方无法凭它伪造一份已认证的正文版本。
 
 ## 首页数据读取
 

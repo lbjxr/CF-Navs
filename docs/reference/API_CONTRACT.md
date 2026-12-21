@@ -32,9 +32,10 @@
 | `/api/public/data`、`/api/data/version` 带无效 Bearer | **401** | `1001` | 带了 token 但会话无效，不能退回匿名结果 |
 | `POST /api/install`、`POST /api/recover` | **401** / **403** | `1001` / `1005` | `X-Setup-Token` 错误或未配置 / 跨域请求；其余失败（参数、已安装 / 未安装、限流、服务端错误）走 HTTP 200 包络 |
 | `serverError(c, msg, error, 500)` | **500** | `1500` | 仅 `POST /api/public/bookmarks/:id/click` 的 catch |
-| `POST /api/public/bookmarks/:id/click` | **400** / **404** | `1002` / `1003` | 非法 id / 书签不存在或为私密 |
+| `POST /api/public/bookmarks/:id/click` | **400** / **404** | `1002` / `1003` | 非法 id / 书签不存在、为私密或公开模式关闭 |
 | `POST /api/error-report` | **400** / **413** / **429** | `1002` / `1002` / `1004` | 无效 payload / 请求体超限 / 限流 |
 | `GET /api/iconify-search` | **400** / **502** | `1002` / `1500` | 查询词非法 / 上游 Iconify 搜索失败 |
+| `GET /api/iconify/:set/:name.svg` | **400** | 不适用（纯文本响应，无包络） | 图标名非法，含畸形百分号编码；与上游抓取失败返回的 200 兜底图标区分 |
 
 新增端点默认用前半张表的 helper（HTTP 200 + `code`）。只有调用方必须靠 HTTP 语义区分结果（鉴权、跨域、`sendBeacon` 式上报、带协议的图标副本、上游代理失败）时才返回真实状态，并同步本表与 `tests/unit/errorConvention.test.ts` 的非 200 快照——该测试扫描 `worker/` 中全部 `c.json(fail(ErrCode.X, …), <status>)`，并钉住 `badRequest` / `serverError` / `authRequired` / `onError` 的状态与 `code`。
 
@@ -67,14 +68,14 @@
 | GET | `/api/config` | 无 | `SiteConfig` |
 | GET | `/api/data/version` | 公开模式或登录 | `DataVersionResp` |
 | GET | `/api/public/data` | 公开模式或登录 | `PublicData` |
-| POST | `/api/public/bookmarks/:id/click` | 无 | `null` |
+| POST | `/api/public/bookmarks/:id/click` | 无（公开模式关闭时按 404 拒绝） | `null` |
 | POST | `/api/error-report` | 无 | `{ received: number }` |
 
 `/api/config` 使用短 TTL Cloudflare edge cache，设置保存或数据导入后会主动失效，主要作为兼容和兜底轻量配置接口。注意：与 `/api/public/data` 不同，匿名请求若携带 `Cache-Control: no-cache` / `max-age=0`，`/api/config` 仍会绕过 edge cache 直接读取 D1（仅 2 行轻量设置）。前端普通启动路径优先使用本地快照加 `/api/data/version` 做远端确认；本地无可用快照或版本变化时，才请求 `/api/public/data` 或 `/api/admin/data` 派生站点配置。公开模式关闭时，匿名 `/api/public/data` 的 1005 响应会在 `data` 中携带 `{ site_title, public_mode: false }`，登录页无需再额外请求 `/api/config`。该 1005 响应使用浏览器 `max-age=0` 和短 edge TTL，避免本地浏览器缓存卡住公开模式切换，同时减少私有站点匿名访问对 D1 的重复读取。`/api/public/data` 只查询并返回首页渲染需要的公开设置、分类和书签字段，书签公开字段携带用于轻量判断图标缓存的 `icon_cached`，`icon_blob` 恒为 `null`，但不包含 `admin_username`、`admin_password` 等内部字段，也不包含分类/书签的 `created_at`。**注意 `custom_css` 与 `custom_js` 属于公开设置**（见 `shared/settings.ts` 的 `PUBLIC_SETTINGS_KEYS`）：它们会随公开数据下发给每个匿名访客并在其浏览器中生效，这是「自定义 CSS/JS」这个功能的预期行为；匿名公开访问会先查短 TTL edge cache，命中时直接返回而不读取 D1。前端匿名拉取完整聚合数据时，若刚通过 `/api/data/version` 确认了远端版本，就请求 `/api/public/data?v=<version>`（冷启动没有本地快照时不为此额外请求版本，直接请求无版本地址），只保留 fetch `cache: "no-store"`、不再发送 no-cache 请求头；带登录态请求始终绕过匿名缓存。缓存未命中时，服务端先复用或预热 `/api/config` 的轻量 edge cache 来判断是否公开，公开时再通过一次 D1 batch 聚合读取公开 settings、分类和书签；该 batch 同时读取 `site_title/public_mode`、数据版本和图标数据集代次，避免把先前配置与新数据版本拼接成不一致的权限快照。
 
-`/api/error-report` 接收前端运行时错误上报，payload 为 `{ errors: ErrorReportEntry[] }` 或单个 `ErrorReportEntry`。该接口不要求登录，但限制请求体为 16 KB、单批最多 10 条，并对消息、分类、URL 和行列字段做类型与长度归一化；有效请求通过 D1 原子计数按来源 IP 限制为每分钟 12 次，已封禁来源可由当前 Worker isolate 内存快速拒绝。超大请求返回 HTTP 413，高频请求返回 HTTP 429，无效 JSON 或无有效条目返回 HTTP 400。Worker 只把有限字段写入 `console.error`，响应中的 `received` 表示实际接收条数；前端会对同一错误做 60 秒去重，且上报失败不得影响页面主流程。
+`/api/error-report` 接收前端运行时错误上报，payload 为 `{ errors: ErrorReportEntry[] }` 或单个 `ErrorReportEntry`。该接口不要求登录，但限制请求体为 16 KB、单批最多 10 条，并对消息、分类、URL 和行列字段做类型与长度归一化；有效请求通过 D1 原子计数按来源 IP 限制为每分钟 12 次，已封禁来源可由当前 Worker isolate 内存快速拒绝。超大请求返回 HTTP 413，高频请求返回 HTTP 429，无效 JSON 或无有效条目返回 HTTP 400。Worker 只把有限字段写入 `console.error`，响应中的 `received` 表示实际接收条数；前端会对同一错误做 60 秒去重，且上报失败不得影响页面主流程。限流计数表 `error_report_rate_limits` 由 `schema.sql` 安装时创建，旧库由版本化迁移第 5 步补建；该接口在计数前先跑一次 `ensureSchema`，因此升级后的实例不会因为「no such table」让每次上报都失败。
 
-`POST /api/public/bookmarks/:id/click` 由首页在打开书签时调用，成功后将对应 `click_count` 加一。每个 IP 与书签 ID 组合在 10 分钟内最多计数 3 次，超过后仍返回成功但不重复增加计数；书签不存在或为私密书签返回 HTTP 404。点击计数不会提升 `data_version`，后台访问分析打开时会强制刷新后台聚合数据。限流计数存于 D1 表 `click_rate_limits`（`schema.sql` 安装时创建，旧库由版本化迁移第 3 步补建，缺表时经 schema 重试自动迁移），与计数更新放在**同一个 D1 batch**：只为存在且公开的书签建计数行；计数在上限 +1 处饱和，超限后的重复点击不再产生写入；过期行在每次 batch 开头按 `reset_at` 索引清理。限流 batch 因其它原因失败时退回为不限流的单条计数。
+`POST /api/public/bookmarks/:id/click` 由首页在打开书签时调用，成功后将对应 `click_count` 加一。每个 IP 与书签 ID 组合在 10 分钟内最多计数 3 次，超过后仍返回成功但不重复增加计数；书签不存在、为私密书签，**或站点公开模式关闭**时返回 HTTP 404（公开模式关闭时用与「书签不存在」相同的响应体，不泄露对象是否存在）。点击计数不会提升 `data_version`，后台访问分析打开时会强制刷新后台聚合数据。限流计数存于 D1 表 `click_rate_limits`（`schema.sql` 安装时创建，旧库由版本化迁移第 3 步补建，缺表时经 schema 重试自动迁移），与计数更新放在**同一个 D1 batch**：只为存在且公开的书签建计数行；计数在上限 +1 处饱和，超限后的重复点击不再产生写入；过期行在每次 batch 开头按 `reset_at` 索引清理。限流 batch 因其它原因失败时退回为不限流的单条计数。
 
 ## 安装接口
 
@@ -83,7 +84,7 @@
 | GET | `/api/install/status` | 无 | 无 | `InstallStatusResp` |
 | POST | `/api/install` | `X-Setup-Token` + 同源请求 | `InstallReq` | `LoginResp` |
 
-`POST /api/install` 只允许同源请求，在数据库未安装时校验 `X-Setup-Token`，初始化内置 schema、创建管理员并返回登录会话。安装状态、绑定缺失、数据库不可用和缺少 `SETUP_TOKEN` 均通过 `InstallStatusResp` 区分；安装完成后再次安装会被拒绝。
+`POST /api/install` 只允许同源请求，在数据库未安装时校验 `X-Setup-Token`，初始化内置 schema、创建管理员并返回登录会话。安装状态、绑定缺失、数据库不可用和缺少 `SETUP_TOKEN` 均通过 `InstallStatusResp` 区分；安装完成后再次安装会被拒绝。`username` / `password` 必须是字符串：非字符串字段按参数错误处理，返回 `code=1002`（用户名或密码长度不符同样返回 `1002`），不会以服务端错误的形式暴露。
 
 ## 认证接口
 
@@ -98,7 +99,7 @@
 全新部署通过 `/install` 初始化管理员：`POST /api/install` 使用 `SETUP_TOKEN` 授权，并将管理员密码通过 WebCrypto PBKDF2 哈希后以 `salt:hash` 形式存入 `settings.admin_password`。`INIT_ADMIN_USER`、`INIT_ADMIN_PASSWORD` 和初始化凭据标记仅用于已有旧数据库的升级或凭据恢复：修改兼容变量后，下一次登录会同步更新 D1 中的管理员凭据；后台账号安全修改后的密码不会被未变化的初始化变量覆盖。旧数据库可通过新的 `RESET_ADMIN_CREDENTIALS` 标记执行一次强制重置。
 
 `POST /api/recover` 仅用于**已安装实例**，不要求 Bearer token；请求头 `X-Setup-Token` 通过与 `/install` 相同的常量时间比较验证部署者身份，同源校验和 `install_rate_limits` 表的 `recover:<ip>` 独立命名空间限流仍生效。请求体为 `{ password }`，只重置密码、不修改 `admin_username`；密码长度须为 8–12 位且至少包含小写、大写、数字、符号四类中的两类。成功只更新 `settings.admin_password`，保留 `admin_bootstrap_password` 的 `INIT_ADMIN_*` 快照，然后轮换 JWT secret、作废全部旧会话并返回 `LoginResp`。未安装返回 `code=1002` 的 `not installed`；错误/未配置令牌返回真实 HTTP 401；跨域返回真实 HTTP 403；限流和密码校验错误遵循 HTTP 200 + `code` 包络。令牌不落库，忘记原值时可在 Cloudflare 生产环境变量和密钥中新增/轮换 `SETUP_TOKEN` 后重新部署。
-`LoginResp` 包含 `token`、`expires_at` 和 `username`，前端登录成功后直接使用返回的 `username` 更新登录态并停留/返回前台首页，不再额外请求 `/api/me` 或立即预加载后台分包。登录接口会在 bootstrap 初始化时用一次 settings 查询同时读取管理员账号和密码，并复用该结果进行密码校验，避免重复读取账号/密码设置。已有登录态刷新页面时会先恢复本地 session 和可能存在的 `AdminData` 快照，再请求 `/api/data/version` 确认远端版本；版本变化时才请求 `/api/admin/data`。只有显式刷新用户信息时才需要 `/api/me`。
+`LoginResp` 包含 `token`、`expires_at` 和 `username`，前端登录成功后直接使用返回的 `username` 更新登录态并停留/返回前台首页，不再额外请求 `/api/me` 或立即预加载后台分包。登录接口会在 bootstrap 初始化时用一次 settings 查询同时读取管理员账号和密码，并复用该结果进行密码校验，避免重复读取账号/密码设置。`username` / `password` 必须是字符串：非字符串字段按参数错误处理，返回 `code=1002`（不是账号密码错误，也不是服务端错误）。已有登录态刷新页面时会先恢复本地 session 和可能存在的 `AdminData` 快照，再请求 `/api/data/version` 确认远端版本；版本变化时才请求 `/api/admin/data`。只有显式刷新用户信息时才需要 `/api/me`。
 `POST /api/logout` 会尝试把当前 token 写入 KV 撤销名单，TTL 为 `max(60 秒, token 剩余寿命)`，并返回 `LogoutResp` 说明撤销是否真的落库。三种结果都是 HTTP 200 + `code=0`（退出登录不能失败：前端必须清掉本地登录态，返回错误反而会把用户留在登录态里）：
 
 | `data` | 含义 | token 的实际状态 |
@@ -168,7 +169,7 @@ Chrome/Edge 扩展通过 `OPTIONS /api/categories` 预检后读取此列表；CO
 
 `POST /api/bookmarks/:id/icon-cache/refresh` 在当前源/写入代次下显式刷新成功图标，支持 data URI 及 HTTP(S)（含 Iconify），失败不覆盖最近成功正文。响应保留 `icon_blob`，并附 `icon_descriptor` 与 `icon_update`（updated/unchanged/cleared/unavailable）；并发保存获胜时返回重新读取的当前结果，不能返回旧源抓取结果。相同字节保持内容版本不变。响应为 `private, no-store`。浏览器能否保存仍须通过可信设备、当前会话与统一存储策略，不能因接口返回了 data URI 自动认领权限。打开编辑表单不再主动调用刷新，保存后的后台补图与其它显式刷新入口保持。
 
-`GET /api/bookmarks` 的列表口径与聚合一致：`icon_blob` 恒为 `null`，以 `icon_cached` 表示 D1 中是否已有图标正文，不再把每个书签的 base64 正文读进 Worker 再下发（当前前端不调用该接口；需要正文的合并导入在服务端内部单独读取）。批量删除按 D1 参数上限分块执行 `DELETE ... WHERE id IN (...)`。批量删除请求最多包含 500 个正整数 ID；排序请求的 `ids` 最多 5000 个；服务端会去重并忽略已不存在的记录。书签 `url` 必须是 `http(s)` 地址，其它协议返回 `code=1002`；后台表单会先把缺协议的写法（`example.com`）补成 `https://` 再提交，补不了的原样送出由服务端拒绝。书签写入可携带 `description_mode: "always" | "hover" | "hidden" | null`；更新时省略该字段会保留原覆盖值，显式 `null` 会恢复跟随全局设置。
+`GET /api/bookmarks` 的列表口径与聚合一致：`icon_blob` 恒为 `null`，以 `icon_cached` 表示 D1 中是否已有图标正文，不再把每个书签的 base64 正文读进 Worker 再下发（当前前端不调用该接口；需要正文的合并导入在服务端内部单独读取）。批量删除按 D1 参数上限分块执行 `DELETE ... WHERE id IN (...)`。批量删除请求最多包含 500 个正整数 ID；排序请求的 `ids` 最多 5000 个；服务端会去重并忽略已不存在的记录。书签 `url` 必须是 `http(s)` 地址，其它协议返回 `code=1002`；后台表单会先把缺协议的写法（`example.com`）补成 `https://` 再提交，补不了的原样送出由服务端拒绝。书签写入可携带 `description_mode: "always" | "hover" | "hidden" | null`；更新时省略该字段会保留原覆盖值，显式 `null` 会恢复跟随全局设置。`PUT /api/bookmarks/:id` 的 `is_private` 遵循同一约定：**省略该字段会保留已存值**（此前会静默把私密书签重置为公开），显式传 `false` / `true` 才改写私密标记。
 `POST /api/bookmarks/batch-move` 用于管理员批量移动书签，不改变 `/api/bookmarks/reorganize` 的完整排序契约。请求为 `{ ids: number[], category_id: number, position: 'end' | 'start', expected: { id: number, category_id: number, sort: number }[] }`；`ids` 最多 500 个且不得重复，`expected` 必须与 `ids` 一一对应，用于拒绝过期集合。`position='end'` 追加到目标分类现有书签末尾，`position='start'` 插入目标分类开头；默认由前端传 `end`。服务端必须在一次原子操作中更新选中书签的 `category_id` 和受影响书签的全局 `sort`，校验失败不得部分成功。选中集合、快照、目标分类或权限不一致返回 `code=1006`（`ErrCode.CONFLICT`）；其它服务端故障返回 `code=1500`。成功返回 `{ moved, category_id, position }`。
 `POST /api/bookmarks/reorganize` 是首页跨分类整理会话的保存通道。请求为 `{ category_orders: Array<{ category_id: number, ids: number[] }> }`，`category_id` 与全部 `ids` 必须是正整数，否则返回 `code=1002`。服务端按分类提交的完整顺序一次性重写受影响书签的 `category_id` 与全局 `sort`（单个 `db.batch`，不拆多批）。**payload 必须覆盖库中每一个书签**：数量不符或有书签未出现在任何 `category_orders` 里都会失败；同一 `category_id` 重复出现、同一书签 id 出现在多个分类里、`category_id` 指向不存在的分类，同样失败。以上都归为状态冲突。请求集合与库中状态不一致（分类被删、书签集合过期）时返回 `code=1006`（`ErrCode.CONFLICT`），前端据此提示「数据已变化，请刷新后重试」并重新拉取；其它故障返回 `code=1500`。`batch-move` 沿用同一 `BookmarkReorganizeError` → `CONFLICT` 判定。
 
@@ -204,14 +205,18 @@ Chrome/Edge 扩展通过 `OPTIONS /api/categories` 预检后读取此列表；CO
 
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/api/fetch-favicon?url=` | 登录 | 服务端依次解析目标站 `<link rel="icon">`、Web App Manifest `icons[]`、`/favicon.ico`，失败或超时回退 `favicon.im` |
+| GET | `/api/fetch-favicon?url=` | 登录 | 服务端依次解析目标站 `<link rel="icon">`、Web App Manifest `icons[]`、`/favicon.ico`，失败或超时回退 `favicon.im`。整体 6 秒 deadline 会真正取消在途的候选探测、页面抓取与 manifest 抓取，挂死的目标在 deadline 到达时回退 `favicon.im`，不会持续数十秒 |
 | GET | `/api/iconify-search?query=` | 登录 | 搜索 Iconify 候选并返回预览地址 |
 | GET | `/api/icon-access` | 登录 | 签发后台预览私密对象图标用的短期授权，返回 `IconAccessResp`。响应 `private, no-store` |
-| GET | `/api/icon/:id` | 无 | 书签图标代理。匿名请求先读取目标书签及所属分类祖先链做当前可见性判定，再允许命中 Cloudflare edge cache；不可见/未知对象返回不含标题与域名的 `no-store` 文字兜底，公开对象 cache miss 时读取图标地址、标题与 D1 中缓存的 `icon_blob`，无 blob 时按书签保存的 HTTP(S) 图标地址服务端抓取并写回 D1 |
-| GET | `/api/category-icon/:id` | 无 | 分类图标代理。匿名请求先读取目标分类及祖先链做当前可见性判定，再允许命中 Cloudflare edge cache；不可见/未知对象返回 `no-store` 文字兜底，公开对象 cache miss 时服务端抓取 HTTP(S) 分类图标。Service Worker 不再 cache-first 拦截该路径 |
-| GET | `/api/iconify/:set/:name.svg` | 无 | Iconify 图标预览代理。新增/编辑书签弹窗通过该同源代理预览，成功响应可被 Cloudflare edge cache 复用；失败时返回临时 SVG 文字图标并带 `X-Icon-Fallback: 1`（缓存策略见下方「图标抓取失败的两种兜底」） |
+| GET | `/api/icon/:id` | 无 | 书签图标代理。匿名请求先读取 `public_mode` 与目标书签及所属分类祖先链做当前可见性判定，再允许命中 Cloudflare edge cache；不可见/未知对象返回不含标题与域名的 `no-store` 文字兜底，公开对象 cache miss 时读取图标地址、标题与 D1 中缓存的 `icon_blob`，无 blob 时按书签保存的 HTTP(S) 图标地址服务端抓取并写回 D1 |
+| GET | `/api/category-icon/:id` | 无 | 分类图标代理。匿名请求先读取 `public_mode` 与目标分类及祖先链做当前可见性判定，再允许命中 Cloudflare edge cache；不可见/未知对象返回 `no-store` 文字兜底，公开对象 cache miss 时服务端抓取 HTTP(S) 分类图标。Service Worker 不再 cache-first 拦截该路径 |
+| GET | `/api/iconify/:set/:name.svg` | 无 | Iconify 图标预览代理。新增/编辑书签弹窗通过该同源代理预览，成功响应可被 Cloudflare edge cache 复用；失败时返回临时 SVG 文字图标并带 `X-Icon-Fallback: 1`（缓存策略见下方「图标抓取失败的两种兜底」）。图标名非法（含畸形百分号编码）返回 HTTP 400 的纯文本兜底，不是服务端错误 |
 
 **图标端点的匿名可见性规则。** `/api/icon/:id` 与 `/api/category-icon/:id` 按可猜测的整数 ID 寻址且不要求登录，因此两者都在**共享 edge cache 命中之前**做当前可见性判定，口径与 `/api/public/data` 完全一致：私密书签不可见；公开书签只要挂在私密分类（或私密分类的后代）下同样不可见；私密分类及其后代不可见；分类缺失、祖先链循环或无法读取权威元数据也按不可见处理。层级规则复用 `getPublicCategoryIds` 的祖先链遍历。被拒绝的请求返回**不含标题与域名**、`Cache-Control: no-store` 的兜底 SVG，与「ID 不存在」的响应完全一致，不提供存在性或内容线索。
+
+**公开模式关闭时站点仅登录可见。** 匿名请求先读一次 `public_mode`：`public_mode !== true` 时直接走与「对象不可见」完全相同的兜底路径（同一份无标题、无域名的 SVG，`Cache-Control: no-store`），且在 edge cache 命中查询之前就返回，不读对象元数据。私有站点因此不泄露图标、不泄露标题前缀，也不泄露 id 是否存在；`key` 授权路径不受此限制，签名合法时仍返回真实私密图标。
+
+**编辑弹窗的自动图标不会覆盖用户选择。** 书签编辑弹窗自动获取图标（`GET /api/fetch-favicon`）的响应只在请求期间网址与图标选择都未变化时才会自动选中：用户改了网址，或在等待期间手动选了其它图标，晚到的响应只保留为候选，不覆盖当前选择。
 
 **私密对象的授权预览（`key` 参数）。** 后台需要看到私密书签/私密分类的真实图标，而 `<img>` 不发 `Authorization` 头，因此两个端点接受 `?key=<授权>`：
 
@@ -233,7 +238,7 @@ Chrome/Edge 扩展通过 `OPTIONS /api/categories` 预检后读取此列表；CO
 
 图标来源包括：
 
-- `direct`：服务端解析目标站 HTML 的 `<link rel="icon">`，再解析 Web App Manifest `icons[]`，回退 `/favicon.ico`，最终回退 `https://favicon.im/{hostname}?larger=true`。
+- `direct`：服务端解析目标站 HTML 的 `<link rel="icon">`，再解析 Web App Manifest `icons[]`，回退 `/favicon.ico`，最终回退 `https://favicon.im/{hostname}?larger=true`。对 `api.foo.com` 这类没有页面的 API 子域名，会按 REQ-21 依次向上展开父域名再走同一条解析链；展开**停在注册域名**，并认识 `co.uk`、`com.cn` 等两段式公共后缀，因此不会去探测 `co.uk` 这类公共后缀主机。
 - `favicon_im`：使用 `https://favicon.im/{hostname}?larger=true`。
 - `logo_surf`：本地生成完整标题文字 SVG data URI，支持新增/编辑书签时选择 logo.surf 风格配色；中文标题优先按两个字一行换行，长标题最多 4 行并自动缩放字号。
 - `google`：历史来源名称，当前实现与 Favicon.im 候选一致，使用 `https://favicon.im/{hostname}?larger=true`，参数 `size` 不再影响结果。
@@ -248,7 +253,7 @@ HTTP(S) 图标抓取成功后，代理会直接返回图片字节并写入 Cloud
 
 公开聚合、后台聚合、书签列表和图标详情等读取路径默认直接执行查询，冷启动不额外读库。如果遇到旧库缺列错误，后端会以修复模式幂等重跑全部迁移步骤并重试当前查询。
 
-**Schema 版本。** 库内版本号存于 `settings` 表的内部键 `schema_version`（JSON 整数，不属于 `SETTINGS_KEYS`，不出现在设置读写与导入导出中；与安装标记 `installation_schema_version` 无关）。迁移是 `worker/lib/db/schema.ts` 中有序、幂等的 `SCHEMA_STEPS`，`ensureSchema` 每个 isolate 只运行一次：先读一行版本号，已是最新则不执行任何 DDL；否则按序执行缺失步骤，每步的 DDL 与版本写入同在一个 D1 batch，失败整步回滚、版本不前进。版本写入只升不降，并发迁移撞上「列已存在」时重算该步重试。没有版本行的旧库（含 v0.8.3）按版本 0 自动升级，无需手动操作；`/install` 建表后立即记录最新版本，手动执行 `schema.sql` 的库在首个写请求时记录。
+**Schema 版本。** 库内版本号存于 `settings` 表的内部键 `schema_version`（JSON 整数，不属于 `SETTINGS_KEYS`，不出现在设置读写与导入导出中；与安装标记 `installation_schema_version` 无关）。迁移是 `worker/lib/db/schema.ts` 中有序、幂等的 `SCHEMA_STEPS`，当前共 **5 步**（1 旧版缺列与排序索引；2 图标版本列、数据集代次与触发器；3 `click_rate_limits`；4 全局 `icon_epoch` 触发器；5 `error_report_rate_limits`），`ensureSchema` 每个 isolate 只运行一次：先读一行版本号，已是最新则不执行任何 DDL；否则按序执行缺失步骤，每步的 DDL 与版本写入同在一个 D1 batch，失败整步回滚、版本不前进。版本写入只升不降，并发迁移撞上「列已存在」时重算该步重试。没有版本行的旧库（含 v0.8.3）按版本 0 自动升级，无需手动操作；`/install` 建表后立即记录最新版本，手动执行 `schema.sql` 的库在首个写请求时记录。
 
 普通书签/分类代理的 `v` 必须包含聚合数据已有的 `icon_revision`，未知时回退至 `icon_write_epoch`。快照可能省略图片来源和正文，仅用来源、标题或网址不能区分“只换图”的新内容。已知 revision 不变时不因写入代次单独变化更换版本；版本计算在前端完成，不增加服务端查询或改变权限、no-store 与 SW 边界。
 
@@ -264,7 +269,7 @@ HTTP(S) 图标抓取成功后，代理会直接返回图片字节并写入 Cloud
 | --- | --- | --- | --- |
 | POST | `/api/import` | `ImportReq` | `ImportResp` |
 
-导入支持 `replace` 覆盖和 `merge` 追加合并两种模式；服务端在写入前校验分类深度、父级关系和书签引用，成功后返回导入后的后台聚合数据及分类复用、跳过书签等统计。
+导入支持 `replace` 覆盖和 `merge` 追加合并两种模式；服务端在写入前校验分类深度、父级关系、书签引用，以及 `settings` 的类型与长度（与 `PUT /api/settings` 同一套规则）。该接口的请求体上限为 32 MB，其它 JSON 接口为 4 MB。成功后返回导入后的后台聚合数据及分类复用、跳过书签等统计。
 
 ## 设置接口
 
@@ -350,7 +355,11 @@ HTTP(S) 图标抓取成功后，代理会直接返回图片字节并写入 Cloud
 
 `ImportReq.mode` 支持 `replace` 和 `merge`。单次导入最多 2000 个分类、20000 个书签，超出返回 `code=1002` 并在 msg 中给出上限。协议不合规的书签会被**跳过而不是让整批导入失败**——为了一条 `javascript:` 小书签让整次备份恢复失败是更糟的结果：缺协议的写法补成 `https://` 保留，`javascript:` / `data:` / `file:` / `ftp:` 等一律丢弃并计入 `ImportResp.skipped_bookmarks`。旧备份缺少 `parent_id` 时按一级分类处理。合并模式按去除首尾空格、忽略大小写的完整分类路径复用现有分类，因此不同父分类下允许同名子分类；重复 URL 保留，当前站点设置保持不变。
 
-导入在写入前验证分类深度、父级引用和书签分类引用。覆盖和合并都会先建立旧分类 ID 到新分类 ID 的映射，按一级分类、二级分类、书签的顺序重建，并同时重写二级分类 `parent_id` 与书签 `category_id`。设置仅在覆盖导入中写入受支持的公开配置 key，不触碰管理员账号字段。`ImportResp` 包含导入数量和导入后的 `AdminData`，前端使用该响应更新本地数据并显式同步导入状态。
+**请求体上限独立于其它 JSON 接口。** `POST /api/import` 的请求体上限为 **32 MB**（`MAX_IMPORT_BODY_BYTES`），其它 JSON 接口一律 4 MB（`MAX_JSON_BODY_BYTES`）：导入允许 2000 分类 / 20000 书签，合法备份 JSON 可达十几 MB，用默认上限会让用户看到一个没有任何解释的失败。超限时按参数错误返回 `code=1002`。
+
+**导入的 `settings` 与 `PUT /api/settings` 使用同一套校验。** `settings` 必须是对象，并按与设置更新接口相同的类型规则与字符长度上限逐字段校验（字段名与上限值见「设置接口」一节）。不合法时返回 `code=1002`，msg 中带上出问题的字段名（类型错误为 `invalid settings: <字段>`，超长为 `<字段> exceeds the <上限> character limit`），不会把非法设置写进公开数据包。
+
+导入在写入前验证分类深度、父级引用和书签分类引用。覆盖和合并都会先建立旧分类 ID 到新分类 ID 的映射，按一级分类、二级分类、书签的顺序重建，并同时重写二级分类 `parent_id` 与书签 `category_id`。设置仅在覆盖导入中写入受支持的公开配置 key，不触碰管理员账号字段。书签的 `click_count` 随导入保留（非正数按 0 处理）。`icon_revision` / `icon_write_epoch` **刻意不从备份导入**：内容版本只认证本服务自己识别过的图片字节，导入方无法凭备份伪造一份已认证的正文版本；导入后由图标版本元数据一节所述的代次机制重新建立身份。`ImportResp` 包含导入数量和导入后的 `AdminData`，前端使用该响应更新本地数据并显式同步导入状态。
 
 ## 图标版本元数据
 
@@ -358,7 +367,7 @@ HTTP(S) 图标抓取成功后，代理会直接返回图片字节并写入 Cloud
 
 - 公开聚合、后台聚合与 `/api/data/version` 都附 `dataset_epoch`（数据集身份，导入 / 恢复时更换）与 `icon_epoch`（整数，全局图标标志位）。`icon_epoch` 由 D1 触发器维护：书签 / 分类的新增、删除，图标来源、正文、`icon_revision` 变化，`is_private`、书签所属分类、分类父级变化，以及参与图标 URL 版本的标题 / 链接变化都会递增；排序与点击计数不递增。旧库在 schema 第 4 步迁移时补齐计数与触发器。
 - 客户端用 `dataset_epoch:icon_epoch:视角` 判断是否需要对照数据清理本地图标；单个图标是否重下由其代理 URL 的 `v=` 版本决定。
-- 书签轻量字段 icon_revision/icon_write_epoch 与聚合数据的 version、dataset_epoch 同批读取。内部数据集代次不进入用户 Settings 或可信备份输入；导入重建表时原子更换代次，返回带新身份的聚合数据。当前 merge 也通过重建/重映射实现，因此同样更换代次。
+- 书签轻量字段 icon_revision/icon_write_epoch 与聚合数据的 version、dataset_epoch 同批读取。内部数据集代次不进入用户 Settings 或可信备份输入；导入重建表时原子更换代次，返回带新身份的聚合数据。当前 merge 也通过重建/重映射实现，因此同样更换代次。`icon_revision` / `icon_write_epoch` 同样不随备份导入，内容版本只认证本服务自己识别过的图片字节。
 - setIconBlob 条件提交保护数据集、源、代次和预期正文/版本；legacy SQL 改正文时摘要失效，改源时同时清旧正文。已发布内容变化与 data_version 在同一数据库更新边界发布；匿名图标代理仅补充未知摘要时不逐图触发全量刷新。管理员显式调用 `POST /api/bookmarks/:id/icon-cache/refresh` 时，只要可观察的图标身份（`icon_revision` 或是否有正文 `icon_cached`）发生变化（包括「未知摘要 → 已知摘要」），就在同一 batch 里提升 data_version 并随响应返回 `data_version`；同一字节的不同编码不提升。
 - 已移除：`POST /api/icon-local-copy` 与 `auth_receipt`（可信设备协议）。
 

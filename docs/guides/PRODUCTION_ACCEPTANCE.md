@@ -96,6 +96,7 @@ npm run perf:audit
 | `prob38-public-to-private-same-url` | PROB-38 | 公开图标匿名预热后改为私密，使用同一 `v` 的匿名请求不得返回旧真实正文，必须为 `no-store` identity-free fallback |
 | `prob38-ancestor-privacy-flip` | PROB-38 | 公开祖先→私密、私密祖先→公开分别验证深层 bookmark/category-icon 的拒绝与恢复 |
 | `prob38-orphan-cycle-fail-closed` | PROB-38 | 缺失父级、孤儿分类和循环分类的 bookmark/category-icon 匿名请求均 `no-store` fallback |
+| `prob38-public-mode-off-anonymous-icon` | PROB-38 | 公开模式关闭时，匿名 `/api/icon/:id` 与 `/api/category-icon/:id` 返回与「id 不存在」逐字节相同的无身份兜底（不含标题与域名）；匿名 `POST /api/public/bookmarks/:id/click` 返回 HTTP 404；带合法 `key` 的请求仍返回真实私密图标 |
 | `prob38-sw-cache-migration` | PROB-38 | 新 SW 激活后旧 runtime 的 HTML、图标和 API 数据清除，`/api/category-icon/*` 不进入 Cache Storage；正常归档后删除旧 cache，归档失败时只允许保留上一代最多 50 个 hashed JS/CSS |
 | `export-control-restores-test-target` | PROB-13 | 主动切到本轮自建空标签，测量前激活原测试页，防止后台 requestAnimationFrame 永久等待；精确清理额外标签 |
 | `partial-export-rejects-empty-selection` | PROB-14 | 清空真实分类选择后，导出按钮禁用 |
@@ -112,7 +113,7 @@ npm run perf:audit
 | `all-owned-test-sessions-rejected` | PROB-46 | 首次登录、再次登录产生的全部本轮会话均在结束时确认被拒；异常路径也执行清理 |
 | `no-page-exceptions` / `no-console-errors` | PROB-13 | 全程无页面异常与 console error |
 
-> PROB-38 四项是图标隐私专项验收目标：当前 `accept:prod` 通用脚本尚未自动执行它们。当前提交已由本地 L1 smoke、真实隔离 Worker/Chrome 和单测覆盖；推送后应按上述 ID 运行只读专项探针并把结果写入发布记录，不能用通用首页/Cache Storage 通过推断 PROB-38 已通过。
+> PROB-38 五项是图标隐私专项验收目标：当前 `accept:prod` 通用脚本尚未自动执行它们。当前提交已由本地 L1 smoke、真实隔离 Worker/Chrome 和单测覆盖；推送后应按上述 ID 运行只读专项探针并把结果写入发布记录，不能用通用首页/Cache Storage 通过推断 PROB-38 已通过。
 
 导出验证通过真实鼠标操作备份面板，在应用的下载边界捕获实际 Blob；不由探针自行构造备份。按 ID 和完整字段比对分类、书签及设置，整站备份冒充子集、缺失父分类、混入父级/兄弟书签、丢记录或设置开关失效都会失败。生产备份正文只驻留内存，原生磁盘下载被禁止，报告只保存计数与判定，不保存书签内容。
 
