@@ -165,6 +165,7 @@ export async function updateBookmark(
  const openMethod: 1 | 2 | 3 | null =
   req.open_method === 2 ? 2 : req.open_method === 3 ? 3 : req.open_method === 1 ? 1 : null
  const hasDescriptionMode = Object.prototype.hasOwnProperty.call(req, 'description_mode')
+ const hasPrivateFlag = req.is_private !== undefined
  return await withSchemaRetry(db, async () => {
   // 分类变化时在同一条更新中追加到目标末尾；普通编辑保留现有顺序。
   const update = db
@@ -191,7 +192,7 @@ export async function updateBookmark(
              description = ?,
              description_mode = CASE WHEN ? = 0 THEN description_mode ELSE ? END,
              open_method = COALESCE(?, open_method),
-             is_private = ?
+             is_private = CASE WHEN ? = 0 THEN is_private ELSE ? END
          WHERE id = ? AND EXISTS (SELECT 1 FROM categories WHERE id = ?)
          RETURNING id, category_id, title, url, icon, icon_source, icon_background_color, icon_blob, icon_revision, icon_write_epoch, description, description_mode, open_method, is_private, sort, click_count, created_at`,
    )
@@ -213,6 +214,7 @@ export async function updateBookmark(
     hasDescriptionMode ? 1 : 0,
     req.description_mode ?? null,
     openMethod,
+    hasPrivateFlag ? 1 : 0,
     req.is_private ? 1 : 0,
     id,
     req.category_id,

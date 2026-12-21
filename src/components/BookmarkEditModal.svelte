@@ -85,8 +85,9 @@
   // 当前链接下的图标候选
   let candidates: IconCandidate[] = $state.raw([])
   let candidateError = $state('')
-  // direct 获取的请求序号，用于丢弃过期响应
+  // direct 获取的请求序号，用于丢弃过期响应；directFaviconUrl 记录当前请求对应的 URL
   let directFaviconRequestId = 0
+  let directFaviconUrl = ''
 
   const nextKey = $derived(JSON.stringify({ open, mode, value, categories }))
   // 键变化时整体重置表单；原语句其余引用都受键比较守卫，只以键为依赖。
@@ -98,6 +99,7 @@
       faviconError = ''
       candidateError = ''
       directFaviconRequestId++
+      directFaviconUrl = ''
       const fallbackCategoryId = categories[0]?.id
       form = createBookmarkFormValue(value, fallbackCategoryId)
       selectedLogoSchemeName = findLogoSchemeName(form.icon) ?? DEFAULT_LOGO_SURF_SCHEME.name
@@ -122,8 +124,14 @@
     const url = form.url.trim()
     const title = form.title.trim()
     untrack(() => {
+      // URL 变化时旧 URL 的 direct 结果（含在途请求）不再适用。
+      const urlChanged = url !== directFaviconUrl
+      if (urlChanged) {
+        directFaviconUrl = url
+        directFaviconRequestId++
+      }
       // 始终把 direct 候选放在首位（loading 占位或已获取结果），防止布局抖动。
-      const existingDirect = candidates.find((c) => c.source === 'direct' && !c.loading && c.url)
+      const existingDirect = urlChanged ? undefined : candidates.find((c) => c.source === 'direct' && !c.loading && c.url)
       const base = getIconCandidates(url, title)
       candidates = existingDirect ? [existingDirect, ...base] : [getDirectCandidate(''), ...base]
       candidateError = ''
@@ -132,13 +140,19 @@
 
   async function loadDirectFavicon(url: string) {
     const requestId = ++directFaviconRequestId
+    directFaviconUrl = url
+    const iconAtStart = form.icon
+    const iconSourceAtStart = form.icon_source
     candidates = [getDirectLoadingCandidate(), ...candidates.filter((c) => c.source !== 'direct')]
     try {
       const result = await api.bookmarks.fetchFavicon(url)
       if (requestId !== directFaviconRequestId) return
       const directCandidate = getDirectCandidate(result.icon)
       candidates = [directCandidate, ...candidates.filter((c) => c.source !== 'direct')]
-      selectCandidate(directCandidate)
+      // 等待期间 URL 被修改或用户手动选了其它图标时只保留候选，不覆盖当前选择。
+      if (form.url.trim() === url && form.icon === iconAtStart && form.icon_source === iconSourceAtStart) {
+        selectCandidate(directCandidate)
+      }
     } catch {
       if (requestId !== directFaviconRequestId) return
       // 获取失败：把占位改为空 direct，保持一行不变（不自动选中）

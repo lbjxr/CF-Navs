@@ -4,6 +4,7 @@ import { consumeErrorReportQuota } from '../lib/errorReportRateLimit'
 import { exceedsErrorReportBodyLimit, MAX_ERROR_REPORT_BODY_BYTES, normalizeErrorReportPayload } from '../lib/errorReportValidation'
 import { fail, ok } from '../lib/response'
 import { readBoundedBody } from '../lib/boundedBody'
+import { ensureSchema } from '../lib/db/schema'
 import type { HonoEnv } from '../types'
 
 const app = new Hono<HonoEnv>()
@@ -33,6 +34,8 @@ app.post('/error-report', async (c) => {
   // Node 入口注入可信 IP 时优先采用（见 rateLimit.ts 的信任边界说明）；
   // Worker 路径仍直接用 Cloudflare 边缘写入的 cf-connecting-ip，与原行为一致。
   const ip = (c.get('clientIp') ?? c.req.header('cf-connecting-ip')) || ''
+  // 旧库升级后首次上报时补齐 error_report_rate_limits（schema 第 5 步，isolate 内只跑一次）。
+  await ensureSchema(c.env.DB)
   if (!await consumeErrorReportQuota(c.env, ip)) {
     return c.json(fail(ErrCode.RATE_LIMITED, 'too many error reports'), 429)
   }

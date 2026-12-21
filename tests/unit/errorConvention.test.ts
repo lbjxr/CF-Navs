@@ -97,6 +97,7 @@ const EXPECTED_NON_200_FAILURES = [
   'routes/install.ts UNAUTHORIZED 401',
   'routes/public.ts BAD_REQUEST 400',
   'routes/public.ts NOT_FOUND 404',
+  'routes/public.ts NOT_FOUND 404',
   'routes/recover.ts FORBIDDEN 403',
   'routes/recover.ts UNAUTHORIZED 401',
 ]

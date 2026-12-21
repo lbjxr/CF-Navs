@@ -224,7 +224,7 @@ installRoutes.post('/install', async (c) => {
   const body = await readJson<InstallReq>(c)
   if (!body) return noStore(c.json(fail(ErrCode.BAD_REQUEST, 'invalid request body')))
 
-  const username = body.username?.trim()
+  const username = typeof body.username === 'string' ? body.username.trim() : ''
   const password = body.password
   if (!username || username.length > MAX_USERNAME_LENGTH || CONTROL_CHARACTERS.test(username)) {
     return noStore(c.json(fail(ErrCode.BAD_REQUEST, `username must be 1-${MAX_USERNAME_LENGTH} characters without control characters`)))

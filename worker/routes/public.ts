@@ -16,7 +16,7 @@ import {
   matchSiteConfigCache,
   parsePublicDataVersion,
 } from '../lib/cache'
-import { getPublicDataSource, getSiteConfig, getSiteConfigWithDataVersion } from '../lib/db'
+import { getPublicDataSource, getSettingValues, getSiteConfig, getSiteConfigWithDataVersion } from '../lib/db'
 import { recordBookmarkClick } from '../lib/clickRateLimit'
 import { shouldBypassRequestCache } from '../lib/requestCache'
 import { fail } from '../lib/response'
@@ -219,6 +219,10 @@ publicRoutes.post('/public/bookmarks/:id/click', async (c) => {
 
   // 限流（每 IP + 书签 10 分钟最多 3 次）与计数在同一个 D1 batch；超限仍返回成功但不计数。
   try {
+    const settings = await getSettingValues(c.env.DB, ['public_mode'])
+    if (settings.get('public_mode') !== true) {
+      return c.json(fail(ErrCode.NOT_FOUND, 'bookmark not found'), 404)
+    }
     const outcome = await recordBookmarkClick(c.env.DB, id, getClientIp(c))
     if (outcome === 'not_found') {
       return c.json(fail(ErrCode.NOT_FOUND, 'bookmark not found'), 404)

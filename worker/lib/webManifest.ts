@@ -32,7 +32,8 @@ export async function fetchManifestJson(
   // manifest body 是随后才逐块读的，慢速/永不结束的流必须也能被同一个超时中止。
   const controller = new AbortController()
   const abortFromParent = () => controller.abort(parentSignal?.reason)
-  parentSignal?.addEventListener('abort', abortFromParent, { once: true })
+  if (parentSignal?.aborted) abortFromParent()
+  else parentSignal?.addEventListener('abort', abortFromParent, { once: true })
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
     // 重定向手动跟随并逐跳过滤（SSRF）；被拒绝时抛错，下面的 catch 返回 null。

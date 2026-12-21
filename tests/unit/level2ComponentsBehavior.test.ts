@@ -311,6 +311,59 @@ describe('BookmarkEditModal', () => {
     await vi.waitFor(() => expect(fetchFavicon).toHaveBeenCalledTimes(2))
   })
 
+  it('等待自动获取图标期间手动选择的候选不会被晚到的响应覆盖', async () => {
+    let resolveFavicon!: (value: { icon: string }) => void
+    fetchFavicon.mockReturnValue(new Promise((resolve) => { resolveFavicon = resolve }))
+    const onSubmit = vi.fn()
+    render(BookmarkEditModal, {
+      props: {
+        open: true,
+        mode: 'edit',
+        value: { id: 9, title: 'GitHub', url: 'https://github.com', category_id: 1 },
+        categories: treeCategories,
+        onSubmit,
+      },
+    })
+
+    await fireEvent.blur(screen.getByPlaceholderText('https://example.com'))
+    await vi.waitFor(() => expect(fetchFavicon).toHaveBeenCalledTimes(1))
+    await fireEvent.click(screen.getByTitle('文字图标'))
+    await flush()
+    resolveFavicon({ icon: 'https://github.com/favicon.ico' })
+    await flush()
+
+    await fireEvent.submit(document.querySelector('form.modal-form')!)
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ icon_source: 'logo_surf' })
+  })
+
+  it('修改链接后丢弃旧链接的自动获取图标响应', async () => {
+    let resolveFavicon!: (value: { icon: string }) => void
+    fetchFavicon.mockReturnValue(new Promise((resolve) => { resolveFavicon = resolve }))
+    const onSubmit = vi.fn()
+    render(BookmarkEditModal, {
+      props: {
+        open: true,
+        mode: 'edit',
+        value: { id: 9, title: 'GitHub', url: 'https://github.com', category_id: 1 },
+        categories: treeCategories,
+        onSubmit,
+      },
+    })
+    const urlInput = screen.getByPlaceholderText('https://example.com')
+    await fireEvent.blur(urlInput)
+    await vi.waitFor(() => expect(fetchFavicon).toHaveBeenCalledTimes(1))
+    expect(fetchFavicon).toHaveBeenLastCalledWith('https://github.com')
+
+    await fireEvent.input(urlInput, { target: { value: 'https://gitlab.com' } })
+    await flush()
+    resolveFavicon({ icon: 'https://github.com/favicon.ico' })
+    await flush()
+
+    await fireEvent.submit(document.querySelector('form.modal-form')!)
+    expect(onSubmit.mock.calls[0][0].icon_source).not.toBe('direct')
+    expect(onSubmit.mock.calls[0][0].icon).not.toBe('https://github.com/favicon.ico')
+  })
+
   it('新建时链接失焦且标题为空才自动取站点标题；取消在保存中被忽略', async () => {
     fetchSiteMeta.mockResolvedValue({ title: '自动标题' })
     const onCancel = vi.fn()

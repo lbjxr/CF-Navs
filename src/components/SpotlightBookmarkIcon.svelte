@@ -14,9 +14,6 @@
   } from '../lib/bookmarkCardIconState'
   import { createBookmarkImageController, emptyBookmarkImageState } from '../lib/bookmarkImageController'
   import { buildIconStyle } from '../lib/bookmarkIconDisplay'
-  import {
-    readCachedBookmarkIconDataUri,
-  } from '../lib/localBookmarkIconCache'
   import BookmarkIcon from './BookmarkIcon.svelte'
 
   const ICON_SIZE = 30
@@ -52,14 +49,11 @@
     untrack(() => localView.set(input))
   })
   const iconText = $derived(iconBaseState.iconText)
-  const localCacheKey = $derived(iconBaseState.localCacheKey)
-  const syncLocalCachedIconUrl = $derived(readCachedBookmarkIconDataUri(localCacheKey) ?? '')
   const iconUrlState = $derived(deriveBookmarkCardIconUrl({
     bookmark: iconBookmark,
     baseState: iconBaseState,
     cachedIconFailed: imageState.cachedIconFailed,
     fallbackFailed: imageState.fallbackFailed,
-    syncLocalCachedIconUrl,
     localCachedIconUrl: imageState.localCachedIconUrl,
     localCachePending: imageState.localCachePending,
   }))

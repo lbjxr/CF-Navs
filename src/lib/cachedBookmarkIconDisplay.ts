@@ -1,7 +1,6 @@
 import { isDataImage } from './localBookmarkIconCache'
 
 export type CachedBookmarkIconDisplayInput = {
-  syncLocalUrl: string
   localUrl: string
   failed: boolean
   iconBlob: string
@@ -11,7 +10,6 @@ export type CachedBookmarkIconDisplayInput = {
 }
 
 export function resolveCachedBookmarkIconDisplaySrc(input: CachedBookmarkIconDisplayInput): string {
-  if (input.syncLocalUrl) return input.syncLocalUrl
   if (input.localUrl) return input.localUrl
   if (input.failed) return ''
   if (isDataImage(input.iconBlob)) return input.iconBlob

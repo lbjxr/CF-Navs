@@ -1,6 +1,8 @@
 import type { Bookmark, Category, ImportReq } from '../../shared/types'
 import { normalizeCategoryParentId, validateCategoryHierarchy } from '../../shared/categoryHierarchy'
 import { normalizeBookmarkUrl } from '../../shared/urlPolicy'
+import { findSettingsPayloadError } from '../lib/settingsPayload'
+import { findSettingsLengthError } from '../lib/settingsLimits'
 
 export type ImportValidationResult =
   | { ok: true; payload: ImportReq; droppedBookmarks: number }
@@ -103,8 +105,15 @@ export function validateImportPayload(body: unknown): ImportValidationResult {
   }
   const droppedBookmarks = body.bookmarks.length - normalizedBookmarks.length
 
-  if (body.settings !== undefined && !isPlainObject(body.settings)) {
-    return { ok: false, message: 'invalid settings' }
+  if (body.settings !== undefined) {
+    if (!isPlainObject(body.settings)) {
+      return { ok: false, message: 'invalid settings' }
+    }
+    // 导入与 PUT /api/settings 使用同一套类型与长度上限，避免备份绕过限制撑爆公开数据包。
+    const settingsError = findSettingsPayloadError(body.settings)
+    if (settingsError) return { ok: false, message: `invalid settings: ${settingsError}` }
+    const lengthError = findSettingsLengthError(body.settings)
+    if (lengthError) return { ok: false, message: `${lengthError.field} exceeds the ${lengthError.max} character limit` }
   }
   if (body.mode !== undefined && body.mode !== 'replace' && body.mode !== 'merge') {
     return { ok: false, message: 'invalid import mode' }

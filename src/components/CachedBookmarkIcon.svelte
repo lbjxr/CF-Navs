@@ -16,7 +16,6 @@
     deleteCachedBookmarkIcon,
     fetchCachedBookmarkIconUrl,
     isDataImage,
-    readCachedBookmarkIconDataUri,
     revokeLocalIconUrl,
   } from '../lib/localBookmarkIconCache'
   import { resolveCachedBookmarkIconDisplaySrc } from '../lib/cachedBookmarkIconDisplay'
@@ -76,7 +75,6 @@
     icon: trimmedIcon,
     iconSource,
   }))
-  const syncLocalUrl = $derived(readCachedBookmarkIconDataUri(cacheKey) ?? '')
   const shouldWaitForLocalCache = $derived(src.startsWith('/api/icon/') && !isDataImage(trimmedIconBlob))
   const nextStateKey = $derived(`${cacheKey}:${trimmedIconBlob}:${src}:${localImage.active}`)
   // 状态键变化时复位并重新加载；只依赖状态键（其余量都已含在键里），
@@ -95,7 +93,6 @@
     })
   })
   const legacyDisplaySrc = $derived(resolveCachedBookmarkIconDisplaySrc({
-    syncLocalUrl,
     localUrl,
     failed,
     iconBlob: trimmedIconBlob,

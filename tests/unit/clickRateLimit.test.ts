@@ -107,4 +107,17 @@ describe('POST /api/public/bookmarks/:id/click', () => {
     expect((await call(999)).status).toBe(404)
     expect((await call('abc')).status).toBe(400)
   })
+
+  it('rejects anonymous clicks while public_mode is off', async () => {
+    const instance = database()
+    instance.sqlite.exec("UPDATE settings SET value = 'false' WHERE key = 'public_mode'")
+    const env = { DB: instance.db } as Env
+    const response = await publicRoutes.request('https://navs.example.test/public/bookmarks/1/click', {
+      method: 'POST', headers: { 'cf-connecting-ip': '203.0.113.9' },
+    }, env)
+
+    expect(response.status).toBe(404)
+    expect(clicks(instance)).toBe(0)
+    expect(limiterRows(instance)).toEqual([])
+  })
 })

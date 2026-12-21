@@ -130,6 +130,36 @@ describe('bookmark list icon bodies', () => {
     const blobs = instance.sqlite.prepare('SELECT icon_blob FROM bookmarks').all() as Array<{ icon_blob: string | null }>
     expect(blobs).toEqual([{ icon_blob: iconFixture().dataUri }])
   })
+
+  it('accepts a valid import payload larger than the default 4 MB JSON body limit', async () => {
+    const instance = database()
+    const bookmarks = Array.from({ length: 400 }, (_, index) => ({
+      id: index + 1,
+      category_id: 1,
+      title: `Bookmark ${index}`,
+      url: `https://example.com/${index}`,
+      icon: null,
+      icon_source: null,
+      icon_background_color: null,
+      icon_blob: null,
+      description: 'd'.repeat(12_000),
+      open_method: 1,
+      sort: index,
+      created_at: 1,
+    }))
+    const body = JSON.stringify({
+      categories: [{ id: 1, parent_id: null, title: 'Root', icon: null, sort: 0, created_at: 1 }],
+      bookmarks,
+    })
+    expect(Buffer.byteLength(body)).toBeGreaterThan(4 * 1024 * 1024)
+    const response = await dataRoutes.request('https://navs.example.test/import', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+    }, { DB: instance.db } as Env)
+    expect(await response.json()).toMatchObject({ code: 0 })
+    expect(instance.sqlite.prepare('SELECT COUNT(*) AS n FROM bookmarks').get()).toEqual({ n: 400 })
+  })
 })
 
 describe('password change atomicity', () => {
@@ -185,5 +215,63 @@ describe('password change atomicity', () => {
     expect(await response.json()).toMatchObject({ msg: 'failed to update password' })
     expect(setting(instance, 'admin_password')).toBe(passwordBefore)
     expect(setting(instance, 'jwt_secret')).toBe(secretBefore)
+  })
+})
+
+describe('login body validation', () => {
+  it('rejects non-string credentials as a bad request instead of a server error', async () => {
+    const instance = database()
+    instance.sqlite.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('admin_username', ?), ('admin_password', ?)")
+      .run(JSON.stringify('admin'), JSON.stringify(await hashPassword('correct-password')))
+    const kv = new Map<string, string>()
+    const env = {
+      DB: instance.db,
+      SESSION: {
+        get: async (key: string) => kv.get(key) ?? null,
+        put: async (key: string, value: string) => { kv.set(key, value) },
+        delete: async (key: string) => { kv.delete(key) },
+      },
+    } as unknown as Env
+    const response = await authRoutes.request('https://navs.example.test/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.50' },
+      body: JSON.stringify({ username: 123, password: 'x' }),
+    }, env)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ code: 1002 })
+  })
+})
+
+describe('import preserves visit statistics', () => {
+  it('keeps existing bookmark click_count through a merge import', async () => {
+    const instance = database()
+    instance.sqlite.exec("INSERT INTO bookmarks(id,category_id,title,url,click_count,sort,created_at) VALUES(1,1,'A','https://a.example',7,0,1)")
+    const response = await dataRoutes.request('https://navs.example.test/import', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ mode: 'merge', categories: [{ id: 9, parent_id: null, title: 'New', icon: null, sort: 0, created_at: 1 }], bookmarks: [] }),
+    }, { DB: instance.db } as Env)
+
+    expect(await response.json()).toMatchObject({ code: 0 })
+    expect(instance.sqlite.prepare('SELECT click_count FROM bookmarks WHERE url = ?').get('https://a.example')).toEqual({ click_count: 7 })
+  })
+
+  it('keeps click_count from a replace backup', async () => {
+    const instance = database()
+    const response = await dataRoutes.request('https://navs.example.test/import', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        categories: [{ id: 1, parent_id: null, title: 'Root', icon: null, sort: 0, created_at: 1 }],
+        bookmarks: [{
+          id: 5, category_id: 1, title: 'B', url: 'https://b.example', icon: null, icon_source: null,
+          icon_background_color: null, icon_blob: null, description: null, open_method: 1,
+          sort: 0, created_at: 1, click_count: 9,
+        }],
+      }),
+    }, { DB: instance.db } as Env)
+
+    expect(await response.json()).toMatchObject({ code: 0 })
+    expect(instance.sqlite.prepare('SELECT click_count FROM bookmarks WHERE url = ?').get('https://b.example')).toEqual({ click_count: 9 })
   })
 })

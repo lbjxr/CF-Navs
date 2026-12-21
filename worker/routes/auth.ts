@@ -44,9 +44,9 @@ authPublicRoutes.post('/login', loginRateLimit, async (c) => {
   const body = await readJson<LoginReq>(c)
   if (!body) return c.json(fail(ErrCode.BAD_REQUEST, 'invalid request body'))
 
-  const username = body.username?.trim()
+  const username = typeof body.username === 'string' ? body.username.trim() : ''
   const password = body.password
-  if (!username || !password) {
+  if (!username || typeof password !== 'string' || !password) {
     return c.json(fail(ErrCode.BAD_REQUEST, 'username and password are required'))
   }
 

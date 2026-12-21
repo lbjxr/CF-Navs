@@ -227,3 +227,27 @@ describe('moving a bookmark by editing its category', () => {
     expect(rows(instance).filter((row) => row.id !== 10)).toEqual(beforeRows.filter((row) => row.id !== 10))
   })
 })
+
+describe('bookmark privacy flag on update', () => {
+  it('keeps a private bookmark private when the update payload omits is_private', async () => {
+    const instance = database()
+    instance.sqlite.exec('UPDATE bookmarks SET is_private = 1 WHERE id = 10')
+
+    const saved = await updateBookmark(instance.db, 10, payload(1))
+
+    expect(saved?.is_private).toBe(1)
+    expect(instance.sqlite.prepare('SELECT is_private FROM bookmarks WHERE id = 10').get()).toEqual({ is_private: 1 })
+    const response = await putBookmark(instance, 10, payload(1))
+    expect(await response.json()).toMatchObject({ code: 0, data: { is_private: 1 } })
+  })
+
+  it('updates the privacy flag when the payload includes is_private', async () => {
+    const instance = database()
+    instance.sqlite.exec('UPDATE bookmarks SET is_private = 1 WHERE id = 10')
+
+    const saved = await updateBookmark(instance.db, 10, payload(1, { is_private: false }))
+
+    expect(saved?.is_private).toBe(0)
+    expect(instance.sqlite.prepare('SELECT is_private FROM bookmarks WHERE id = 10').get()).toEqual({ is_private: 0 })
+  })
+})

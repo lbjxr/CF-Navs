@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CATEGORY_IMPORT_CHUNK_SIZE } from '../../worker/lib/db/import'
+import { BOOKMARK_IMPORT_CHUNK_SIZE, CATEGORY_IMPORT_CHUNK_SIZE } from '../../worker/lib/db/import'
 import { chunkImportRows, normalizeImportCategory, normalizeImportBookmark, remapImportRecords } from '../../worker/lib/db/importHelpers'
 import type { Bookmark, Category } from '../../shared/types'
 
@@ -71,6 +71,13 @@ describe('category import batching', () => {
 
     expect(CATEGORY_IMPORT_CHUNK_SIZE * 7).toBeLessThanOrEqual(100)
     expect(chunks.map((chunk) => chunk.length)).toEqual([14, 1])
+  })
+
+  it('keeps bookmark chunks within the 100-parameter D1 statement limit', () => {
+    const chunks = chunkImportRows(Array.from({ length: 7 }, (_, id) => ({ id })), BOOKMARK_IMPORT_CHUNK_SIZE)
+
+    expect(BOOKMARK_IMPORT_CHUNK_SIZE * 15).toBeLessThanOrEqual(100)
+    expect(chunks.map((chunk) => chunk.length)).toEqual([6, 1])
   })
 })
 describe('normalizeImportBookmark', () => {
@@ -148,6 +155,22 @@ describe('normalizeImportBookmark', () => {
     expect(output.icon_source).toBe('favicon_im')
     expect(output.icon_background_color).toBe('#333')
     expect(output.description).toBe('Code host')
+  })
+
+  it('preserves click counts while still ignoring untrusted icon revisions on import', () => {
+    const output = normalizeImportBookmark({
+      ...base,
+      click_count: 12.9,
+      icon_revision: 'sha256-' + 'a'.repeat(64),
+      icon_write_epoch: 3,
+    }, now)
+    expect(output.click_count).toBe(12)
+    expect(output).not.toHaveProperty('icon_revision')
+    expect(output).not.toHaveProperty('icon_write_epoch')
+
+    // Missing or invalid counters fall back to the previous behavior (no invented stats).
+    expect(normalizeImportBookmark({ ...base, click_count: -3 }, now)).not.toHaveProperty('click_count')
+    expect(normalizeImportBookmark({ ...base, click_count: Number.NaN }, now)).not.toHaveProperty('click_count')
   })
 })
 

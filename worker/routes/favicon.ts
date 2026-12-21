@@ -55,6 +55,14 @@ function buildFaviconImFallback(hostname: string): string {
   return `https://favicon.im/${encodeURIComponent(hostname)}?larger=true`
 }
 
+// 常见的两段式公共后缀：展开父域名时不能停在 co.uk 这类公共后缀上。
+const MULTI_LABEL_PUBLIC_SUFFIXES = new Set([
+  'co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'me.uk',
+  'com.cn', 'net.cn', 'org.cn', 'gov.cn', 'edu.cn',
+  'com.au', 'net.au', 'org.au', 'com.hk', 'com.tw', 'com.sg',
+  'co.jp', 'ne.jp', 'or.jp', 'co.kr', 'co.in', 'co.nz', 'co.za', 'com.br', 'com.mx',
+])
+
 // REQ-21: 对 api.foo.com 这类 API 子域名，页面可能是空的；
 // 依次向上展开到二级域名，每一层都走完整的 link→manifest→favicon.ico 解析链。
 export function faviconOrigins(url: URL): string[] {
@@ -65,8 +73,10 @@ export function faviconOrigins(url: URL): string[] {
   if (/^\[/.test(hostname) || /^\d{1,3}(\.\d{1,3}){3}$/.test(hostname)) return origins
 
   const labels = hostname.split('.')
-  // 从倒数第三个标签开始向上，保留至少二级域名（两段）
-  for (let i = 1; i < labels.length - 1; i++) {
+  // 保留注册域名：普通 TLD 停在三段（二级域名），两段式公共后缀停在四段（如 example.co.uk）
+  const suffix = labels.slice(-2).join('.').toLowerCase()
+  const minLabels = MULTI_LABEL_PUBLIC_SUFFIXES.has(suffix) ? 3 : 2
+  for (let i = 1; i <= labels.length - minLabels; i++) {
     const parent = labels.slice(i).join('.')
     const parentOrigin = `https://${parent}`
     if (parentOrigin !== url.origin) origins.push(parentOrigin)
@@ -88,8 +98,10 @@ faviconRoutes.get('/fetch-favicon', async (c) => {
   async function resolveIcon(signal: AbortSignal): Promise<string> {
     const origins = faviconOrigins(targetUrl!)
     let fallbackHostname = targetUrl!.hostname
+    const fallback = () => buildFaviconImFallback(fallbackHostname)
 
     for (const origin of origins) {
+      if (signal.aborted) return fallback()
       const originUrl = origin === targetUrl!.origin ? targetUrl!.toString() : origin + '/'
 
       const page = await fetchPageHtml(originUrl, OVERALL_DEADLINE_MS, signal)
@@ -103,6 +115,7 @@ faviconRoutes.get('/fetch-favicon', async (c) => {
         if (page.html) {
           const candidates = extractIconCandidates(page.html, page.finalUrl).slice(0, 6)
           for (const candidate of candidates) {
+            if (signal.aborted) return fallback()
             if (await canFetchIcon(candidate, signal)) {
               return candidate
             }
@@ -114,6 +127,7 @@ faviconRoutes.get('/fetch-favicon', async (c) => {
             const manifest = await fetchManifestJson(manifestUrl, OVERALL_DEADLINE_MS, signal)
             const icons = manifest ? extractManifestIcons(manifest, manifestUrl) : []
             for (const icon of icons) {
+              if (signal.aborted) return fallback()
               if (await canFetchIcon(icon.url, signal)) {
                 return icon.url
               }
@@ -122,13 +136,14 @@ faviconRoutes.get('/fetch-favicon', async (c) => {
         }
       }
 
+      if (signal.aborted) return fallback()
       const originFavicon = `${origin}/favicon.ico`
       if (await canFetchIcon(originFavicon, signal)) {
         return originFavicon
       }
     }
 
-    return buildFaviconImFallback(fallbackHostname)
+    return fallback()
   }
 
   const controller = new AbortController()

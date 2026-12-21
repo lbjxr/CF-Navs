@@ -92,11 +92,16 @@ export async function fetchWithTimeout(
   timeoutMs = FETCH_TIMEOUT_MS,
 ): Promise<SafeFetchResult> {
   const controller = new AbortController()
+  const parentSignal = init.signal ?? null
+  const abortFromParent = () => controller.abort(parentSignal?.reason)
+  if (parentSignal?.aborted) abortFromParent()
+  else parentSignal?.addEventListener('abort', abortFromParent, { once: true })
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
     return await fetchFollowingSafeRedirects(url, { ...init, signal: controller.signal })
   } finally {
     clearTimeout(timer)
+    parentSignal?.removeEventListener('abort', abortFromParent)
   }
 }
 
@@ -222,6 +227,7 @@ export async function fetchFollowingSafeRedirects(
   let method = (init.method ?? 'GET').toUpperCase()
 
   for (let hop = 0; ; hop++) {
+    if (init.signal?.aborted) throw init.signal.reason ?? new DOMException('Aborted', 'AbortError')
     const response = await fetch(target.toString(), { ...init, method, redirect: 'manual' })
     const location = isRedirectStatus(response.status) ? response.headers.get('Location') : null
     if (!location) return { response, finalUrl: target.toString() }
@@ -440,7 +446,8 @@ export async function fetchPageHtml(url: string, timeoutMs = FETCH_TIMEOUT_MS, p
   try {
     const controller = new AbortController()
     abortFromParent = () => controller.abort(parentSignal?.reason)
-    parentSignal?.addEventListener('abort', abortFromParent, { once: true })
+    if (parentSignal?.aborted) abortFromParent()
+    else parentSignal?.addEventListener('abort', abortFromParent, { once: true })
     timer = setTimeout(() => controller.abort(), timeoutMs)
     const { response, finalUrl } = await fetchFollowingSafeRedirects(url, {
       headers: {

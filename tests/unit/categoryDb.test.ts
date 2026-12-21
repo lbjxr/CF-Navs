@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createSqliteD1 } from '../helpers/d1Sqlite'
 import {
   CategoryConflictError,
   CategoryValidationError,
@@ -8,6 +10,18 @@ import {
   sortCategories,
   updateCategory,
 } from '../../worker/lib/db/categories'
+
+const schema = readFileSync(new URL('../../schema.sql', import.meta.url), 'utf8')
+const sqliteInstances: ReturnType<typeof createSqliteD1>[] = []
+afterEach(() => {
+  for (const instance of sqliteInstances.splice(0)) instance.close()
+})
+
+function sqliteDb() {
+  const instance = createSqliteD1(schema)
+  sqliteInstances.push(instance)
+  return instance.sqlite
+}
 
 type StatementHandler = {
   all?: (params: unknown[]) => unknown[]
@@ -200,7 +214,58 @@ describe('category database hierarchy rules', () => {
     await updateCategory(fake.db, 3, { title: 'Root', parent_id: 1 })
     const update = fake.prepared.find((entry) => entry.sql.startsWith('UPDATE categories SET title'))!
     expect(update.sql).toContain('WHERE id = ? AND parent_id IS ? AND NOT EXISTS (SELECT 1 FROM categories WHERE parent_id = ?)')
-    expect(update.params.slice(-3)).toEqual([3, null, 3])
+    expect(update.sql).toContain('AND EXISTS (SELECT 1 FROM categories WHERE id = ? AND parent_id IS NULL)')
+    expect(update.params.slice(-4)).toEqual([3, null, 3, 1])
+  })
+
+  it('rejects a child insert in SQL when the parent is missing or no longer a root', async () => {
+    const fake = createDb((sql) => ({
+      first: () => sql.startsWith('SELECT id, parent_id')
+        ? { id: 1, parent_id: null, title: 'Root', icon: null, sort: 0, created_at: 100 }
+        : sql.startsWith('INSERT INTO categories')
+          ? { id: 5, parent_id: 1, title: 'Child', icon: null, sort: 0, created_at: 100 }
+          : null,
+    }))
+    await createCategory(fake.db, { title: 'Child', parent_id: 1 })
+    const insert = fake.prepared.find((entry) => entry.sql.startsWith('INSERT INTO categories'))!
+    const db = sqliteDb()
+    db.exec("INSERT INTO categories(id, parent_id, title, sort, created_at) VALUES (1, NULL, 'Root', 0, 1)")
+    db.exec("INSERT INTO categories(id, parent_id, title, sort, created_at) VALUES (2, 1, 'Child', 0, 1)")
+    // Same SQL, parent still a root: one row inserted.
+    expect(db.prepare(insert.sql).all(...(insert.params as Array<string | number | null>))).toHaveLength(1)
+    // Parent moved to be a child: the guard must yield 0 rows (not an aggregate row).
+    db.exec('UPDATE categories SET parent_id = 2 WHERE id = 1')
+    expect(db.prepare(insert.sql).all(...(insert.params as Array<string | number | null>))).toHaveLength(0)
+    // Parent deleted: also 0 rows.
+    db.exec('DELETE FROM categories')
+    expect(db.prepare(insert.sql).all(...(insert.params as Array<string | number | null>))).toHaveLength(0)
+  })
+
+  it('rejects a move in SQL when the new parent was deleted or became a child', async () => {
+    const fake = createDb((sql) => ({
+      first: (params) => {
+        if (sql.startsWith('SELECT id, parent_id')) return Number(params[0]) === 3
+          ? { id: 3, parent_id: null, title: 'Root', icon: null, sort: 0, created_at: 100 }
+          : { id: 1, parent_id: null, title: 'Target', icon: null, sort: 0, created_at: 100 }
+        if (sql.startsWith('SELECT id FROM categories WHERE parent_id')) return null
+        if (sql.startsWith('UPDATE categories SET title')) return { id: 3, parent_id: 1, title: 'Root', icon: null, sort: 0, created_at: 100 }
+        return null
+      },
+    }))
+    await updateCategory(fake.db, 3, { title: 'Root', parent_id: 1 })
+    const update = fake.prepared.find((entry) => entry.sql.startsWith('UPDATE categories SET title'))!
+    const db = sqliteDb()
+    db.exec("INSERT INTO categories(id, parent_id, title, sort, created_at) VALUES (3, NULL, 'Root', 0, 1), (9, NULL, 'Other', 0, 1)")
+    // New parent 1 is missing: move must not happen.
+    expect(db.prepare(update.sql).all(...(update.params as Array<string | number | null>))).toHaveLength(0)
+    expect(db.prepare('SELECT parent_id FROM categories WHERE id = 3').get()).toEqual({ parent_id: null })
+    // New parent 1 exists but is a second-level category: move must not happen.
+    db.exec("INSERT INTO categories(id, parent_id, title, sort, created_at) VALUES (1, 9, 'Target', 0, 1)")
+    expect(db.prepare(update.sql).all(...(update.params as Array<string | number | null>))).toHaveLength(0)
+    // New parent 1 is a root category: move succeeds.
+    db.exec('UPDATE categories SET parent_id = NULL WHERE id = 1')
+    expect(db.prepare(update.sql).all(...(update.params as Array<string | number | null>))).toHaveLength(1)
+    expect(db.prepare('SELECT parent_id FROM categories WHERE id = 3').get()).toEqual({ parent_id: 1 })
   })
 
   it('rejects the entire category batch delete when any selected root has children', async () => {

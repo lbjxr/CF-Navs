@@ -40,4 +40,16 @@ describe('faviconOrigins REQ-21: parent-domain fallback', () => {
     const result = faviconOrigins(new URL('https://github.com/'))
     expect(new Set(result).size).toBe(result.length)
   })
+
+  it('stops at the registrable domain for two-part public suffixes', () => {
+    expect(faviconOrigins(new URL('https://api.example.co.uk/'))).toEqual([
+      'https://api.example.co.uk',
+      'https://example.co.uk',
+    ])
+    expect(faviconOrigins(new URL('https://v1.api.example.com.cn/'))).toEqual([
+      'https://v1.api.example.com.cn',
+      'https://api.example.com.cn',
+      'https://example.com.cn',
+    ])
+  })
 })

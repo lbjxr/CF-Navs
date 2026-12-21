@@ -29,7 +29,6 @@ function state(overrides: Partial<PublicBookmark> = {}, input: {
   iconInView?: boolean
   cachedIconFailed?: boolean
   fallbackFailed?: boolean
-  syncLocalCachedIconUrl?: string
   localCachedIconUrl?: string
   localCachePending?: boolean
   shouldWaitForLocalIconCache?: boolean
@@ -47,7 +46,6 @@ function state(overrides: Partial<PublicBookmark> = {}, input: {
     baseState,
     cachedIconFailed: input.cachedIconFailed ?? false,
     fallbackFailed: input.fallbackFailed ?? false,
-    syncLocalCachedIconUrl: input.syncLocalCachedIconUrl,
     localCachedIconUrl: input.localCachedIconUrl,
     localCachePending: input.localCachePending,
   })
@@ -120,10 +118,10 @@ describe('bookmark card icon state', () => {
       icon_source: 'custom',
       icon_cached: true,
     }, {
-      syncLocalCachedIconUrl: 'data:image/png;base64,local',
+      localCachedIconUrl: 'blob:local',
     })
 
-    expect(result.iconUrl).toBe('data:image/png;base64,local')
+    expect(result.iconUrl).toBe('blob:local')
     expect(result.shouldUseIconProxy).toBe(true)
     expect(result.proxiedHttpIconUrl).toContain('/api/icon/42?v=')
   })

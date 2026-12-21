@@ -5,7 +5,7 @@ import { CATEGORY_LIST_SQL } from './sql'
 import { sortRowsByIds } from './sort'
 import { ensureSchema } from './schema'
 import { decodeVersionedIcon, iconContentRevision } from '../iconRevision'
-import { Mutation, chunkIds, commitMutation, placeholders, type MutationReceipt } from './mutation'
+import { Mutation, chunkIds, placeholders, type MutationReceipt } from './mutation'
 
 // Mutation consumers immediately replace their local entity. Return its current
 // icon identity with the write, without a second query or a duplicate image body.
@@ -91,17 +91,22 @@ export async function createCategory(db: D1Database, req: CategoryUpsertReq, rec
   const inline = req.icon ? decodeVersionedIcon(req.icon) : null
   const revision = inline ? await iconContentRevision(inline) : null
 
+  // 主查询不带聚合：父级守卫不满足时 WHERE 命中 0 行（带 MAX() 的聚合查询恒返回一行，无法靠 WHERE 拦住）。
   const insert = db
     .prepare(
       `INSERT INTO categories (parent_id, title, icon, icon_revision, is_private, sort, created_at)
-       SELECT ?, ?, ?, ?, ?, COALESCE(MAX(sort), -1) + 1, ?
-       FROM categories WHERE parent_id IS ?
-         AND (? IS NULL OR EXISTS (SELECT 1 FROM categories WHERE id = ? AND parent_id IS NULL))
+       SELECT ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort), -1) + 1 FROM categories WHERE parent_id IS ?), ?
+       WHERE (? IS NULL OR EXISTS (SELECT 1 FROM categories WHERE id = ? AND parent_id IS NULL))
        RETURNING ${CATEGORY_WRITE_RESULT_FIELDS}`,
     )
-    .bind(parentId, req.title, req.icon ?? null, revision, req.is_private === true ? 1 : 0, now, parentId, parentId, parentId)
-  // 聚合 INSERT ... SELECT 恒产生一行，版本无条件提升。
-  const [result] = await commitMutation(db, [insert], receipt)
+    .bind(parentId, req.title, req.icon ?? null, revision, req.is_private === true ? 1 : 0, parentId, now, parentId, parentId)
+  const [result] = await new Mutation(db)
+    .add(insert)
+    .bump({
+      sql: '(? IS NULL OR EXISTS (SELECT 1 FROM categories WHERE id = ? AND parent_id IS NULL))',
+      params: [parentId, parentId],
+    })
+    .commit(receipt)
   const category = (result?.results?.[0] as Category | undefined) ?? null
 
   if (!category) throw new CategoryConflictError('parent category must still be a root category')
@@ -152,6 +157,9 @@ export async function updateCategory(
   if (parentId !== current.parent_id && parentId != null) {
     where += ' AND NOT EXISTS (SELECT 1 FROM categories WHERE parent_id = ?)'
     params.push(id)
+    // 目标父级在校验后可能被并发删除或移成二级分类；必须是现存的一级分类才允许写入。
+    where += ' AND EXISTS (SELECT 1 FROM categories WHERE id = ? AND parent_id IS NULL)'
+    params.push(parentId)
   }
   const updated = await commitCategoryUpdate(db, id, parentId, receipt, db
     .prepare(`UPDATE categories SET ${fields.join(', ')} WHERE ${where} RETURNING ${CATEGORY_WRITE_RESULT_FIELDS}`)

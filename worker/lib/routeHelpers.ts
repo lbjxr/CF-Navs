@@ -36,6 +36,8 @@ export function serverError(c: AppContext, msg: string, error: unknown, status?:
 }
 
 export const MAX_JSON_BODY_BYTES = 4 * 1024 * 1024
+// 导入允许 2000 分类 / 20000 书签，合法备份 JSON 可达十几 MB，不能用默认的 4 MB 上限。
+export const MAX_IMPORT_BODY_BYTES = 32 * 1024 * 1024
 
 export async function readJson<T>(c: AppContext, maxBytes = MAX_JSON_BODY_BYTES): Promise<T | null> {
   const contentLength = Number(c.req.header('content-length') ?? 0)

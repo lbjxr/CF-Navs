@@ -3,7 +3,7 @@ import { ErrCode, type ImportReq, type ImportResp } from '../../shared/types'
 import { getAdminData, getSettings, importData, listBookmarksWithIconBlobs, listCategories } from '../lib/db'
 import { mergeImportData } from '../lib/db/importMerge'
 import { validateImportPayload } from '../lib/importValidation'
-import { badRequest, readJson, serverError } from '../lib/routeHelpers'
+import { MAX_IMPORT_BODY_BYTES, badRequest, readJson, serverError } from '../lib/routeHelpers'
 import { fail } from '../lib/response'
 import { createMutationReceipt } from '../lib/db/mutation'
 import { mutationJson } from '../lib/mutationResponse'
@@ -13,7 +13,7 @@ import { getSiteConfigWithDataVersion } from '../lib/db/settings'
 export const dataRoutes = new Hono<HonoEnv>()
 
 dataRoutes.post('/import', async (c) => {
-  const body = await readJson<ImportReq>(c)
+  const body = await readJson<ImportReq>(c, MAX_IMPORT_BODY_BYTES)
   const validation = validateImportPayload(body)
   if (!validation.ok) return badRequest(c, validation.message)
   const payload = validation.payload

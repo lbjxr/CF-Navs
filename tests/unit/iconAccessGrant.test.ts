@@ -16,8 +16,8 @@ function createDb(rows: {
     icon_blob: string | null
     is_private?: number
   }>
-}) {
-  const settings = new Map<string, string>()
+}, publicMode = true) {
+  const settings = new Map<string, string>([['public_mode', String(publicMode)]])
   const categoriesById = new Map(rows.categories.map((category) => [category.id, category]))
   const categoryVisible = (categoryId: number): boolean => {
     const visited = new Set<number>()
@@ -103,8 +103,8 @@ function createDb(rows: {
   } as unknown as D1Database
 }
 
-function createEnv(rows: Parameters<typeof createDb>[0]): Env {
-  return { DB: createDb(rows) } as unknown as Env
+function createEnv(rows: Parameters<typeof createDb>[0], publicMode = true): Env {
+  return { DB: createDb(rows, publicMode) } as unknown as Env
 }
 
 // 缓存 fake 要能保留旧正文，才能回归 public→private 的同 URL stale-hit 漏洞。
@@ -271,6 +271,27 @@ describe('GET /api/icon/:id', () => {
 
     expect(response.headers.get('Cache-Control')).toBe('no-store')
     expect(cachePuts).toHaveLength(0)
+  })
+
+  it('hides public icons and title prefixes from anonymous visitors while public_mode is off', async () => {
+    const env = createEnv(fixture, false)
+    for (const path of ['/icon/10', '/category-icon/1']) {
+      const response = await iconRequest(env, path)
+      expect(response.headers.get('X-Icon-Fallback')).toBe('1')
+      expect(response.headers.get('Cache-Control')).toBe('no-store')
+      expect(leaksIdentity(await response.text())).toBe(false)
+    }
+    expect(cachePuts).toHaveLength(0)
+  })
+
+  it('still serves a granted icon while public_mode is off', async () => {
+    const env = createEnv(fixture, false)
+    const { grant } = await createIconAccessGrant(await getJwtSecret(env.DB))
+
+    const response = await iconRequest(env, `/icon/10?key=${encodeURIComponent(grant)}`)
+
+    expect(response.headers.get('X-Icon-Fallback')).toBeNull()
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store')
   })
 })
 

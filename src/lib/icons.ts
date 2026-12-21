@@ -58,6 +58,14 @@ function normalizeIconifyPair(prefix: string, name: string): string | null {
   return ICONIFY_NAME_PATTERN.test(normalized) ? normalized : null
 }
 
+function decodeIconifyPart(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return ''
+  }
+}
+
 function iconifyNameFromKnownHost(value: string): string | null {
   const withoutScheme = value.trim().toLowerCase().replace(/^https?:\/\//, '')
   const pathOnly = withoutScheme.split(/[?#]/, 1)[0]
@@ -69,7 +77,9 @@ function iconifyNameFromKnownHost(value: string): string | null {
   }
 
   if (parts.length < 3) return null
-  return normalizeIconifyPair(decodeURIComponent(parts[1]), decodeURIComponent(parts[2]))
+  const prefix = decodeIconifyPart(parts[1])
+  const name = decodeIconifyPart(parts[2])
+  return prefix && name ? normalizeIconifyPair(prefix, name) : null
 }
 
 export function normalizeIconifyName(value: string): string {

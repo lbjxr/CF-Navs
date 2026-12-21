@@ -44,8 +44,17 @@ type IconCacheWriter = (request: Request, response: Response) => void
 
 const iconifySearchCache = new Map<string, CachedIconifySearch>()
 
+// 路由参数可能包含畸形百分号序列（Hono 解码失败后原样返回）；解码失败按无效输入处理。
+function decodeIconifyParam(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return ''
+  }
+}
+
 function normalizeIconifyParam(value: string): string {
-  return decodeURIComponent(value).replace(/\.svg$/i, '').trim().toLowerCase()
+  return decodeIconifyParam(value).replace(/\.svg$/i, '').trim().toLowerCase()
 }
 
 function normalizeIconifyPair(prefix: string, name: string): string | null {
@@ -101,7 +110,9 @@ function iconifyNameFromKnownHost(value: string): string | null {
   }
 
   if (parts.length < 3) return null
-  return normalizeIconifyNamePair(decodeURIComponent(parts[1]), decodeURIComponent(parts[2]))
+  const prefix = decodeIconifyParam(parts[1])
+  const name = decodeIconifyParam(parts[2])
+  return prefix && name ? normalizeIconifyNamePair(prefix, name) : null
 }
 
 function iconifyUrlFromName(name: string): string | null {
