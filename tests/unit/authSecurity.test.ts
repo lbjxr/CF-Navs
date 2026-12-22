@@ -8,6 +8,20 @@ import { getSessionTtlSeconds, isValidNewPassword } from '../../worker/routes/au
 const schema = readFileSync(new URL('../../schema.sql', import.meta.url), 'utf8')
 
 describe('atomic login attempt rate limit', () => {
+  it('keeps table fallback to a single query without rebuilding the migrated index', async () => {
+    const instance = createSqliteD1(schema)
+    try {
+      await ensureInstallRateLimitTable(instance.db)
+      expect(instance.statements).toHaveLength(1)
+      instance.statements.length = 0
+      await ensureInstallRateLimitTable(instance.db)
+      expect(instance.statements).toHaveLength(1)
+      expect(instance.sqlite.prepare('EXPLAIN QUERY PLAN DELETE FROM install_rate_limits WHERE reset_at <= ?').all(Date.now()))
+        .toEqual(expect.arrayContaining([expect.objectContaining({ detail: expect.stringContaining('USING INDEX') })]))
+    } finally {
+      instance.close()
+    }
+  })
   it('indexes expiry and prunes expired clients without resetting active counters', async () => {
     const instance = createSqliteD1(schema)
     try {

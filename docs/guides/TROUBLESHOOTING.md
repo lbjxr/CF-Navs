@@ -120,8 +120,8 @@ npm run deploy
 **绑定缺失或不可用时的可见症状**（2026-09-05 起统一为下列口径，见 [API 契约](../reference/API_CONTRACT.md) 的鉴权规则）：
 
 - `POST /api/login` 返回 `code=1500`、`msg` 为 `required SESSION binding is unavailable`。**看到这条文案就说明是绑定问题**，不需要再猜；此前它表现为笼统的 `internal server error`。
-- 正向认证缓存过期后，缺少 `SESSION` 绑定返回 `401` / `code=1001`；D1 或旧 KV 撤销读取抛错则走服务端错误处理，不会静默放行。
-- 公开首页与点击计数不依赖 `SESSION`，其限流存于 D1，不因 KV 不可用而失效。
+- 普通受保护请求在正向缓存过期后，若 `SESSION` 缺失返回 401；D1 或旧 KV 墓碑读取抛错走服务端错误处理，不会静默放行。
+- 登出撤销写入 D1，不依赖旧 KV 读取成功；公开首页与点击计数的限流存于 D1，不因 KV 不可用而失效。
 
 请检查：
 

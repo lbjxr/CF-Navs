@@ -14,7 +14,6 @@ import { hashPassword, verifyPassword } from '../lib/crypto'
 import { fail, ok } from '../lib/response'
 import { createSession } from '../lib/session'
 import { revokeSession } from '../lib/sessionRevocation'
-import { hasSessionBinding } from '../lib/sessionStore'
 import type { HonoEnv } from '../types'
 import { readJson, serverError } from '../lib/routeHelpers'
 
@@ -77,9 +76,9 @@ authProtectedRoutes.post('/logout', authRequired, async (c) => {
     return c.json(fail(ErrCode.UNAUTHORIZED, 'unauthorized'), 401)
   }
 
-  // Cached auth may reach logout even after a binding is removed; report rather than skip revocation.
+  // D1 is authoritative; revokedSessionKey is only the legacy KV compatibility path.
   let result: LogoutResp
-  if (!c.env.DB || typeof c.env.DB.prepare !== 'function' || !hasSessionBinding(c.env)) {
+  if (!c.env.DB || typeof c.env.DB.prepare !== 'function') {
     result = { revoked: false, reason: 'store_unconfigured' }
   } else {
     try {

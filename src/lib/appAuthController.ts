@@ -6,7 +6,7 @@ import { toastStore } from './toast'
 
 const LOGOUT_REVOCATION_CAUSE: Record<LogoutRevocationFailure, string> = {
   store_unavailable: '会话存储暂时不可用',
-  store_unconfigured: '部署缺少 D1 或 SESSION 绑定',
+  store_unconfigured: '部署缺少 D1 绑定',
 }
 
 /**

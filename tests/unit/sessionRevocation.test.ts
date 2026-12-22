@@ -33,16 +33,20 @@ beforeEach(() => {
   clearAllCachedSessions()
 })
 
+async function me(env: Env, token: string) {
+  return authRoutes.request('https://example.com/me', { headers: { authorization: `Bearer ${token}` } }, env)
+}
+
 describe('session revocation', () => {
   it('rejects a token after its D1 digest tombstone is written', async () => {
     const { env } = createEnv()
     const session = await createSession(env, 'admin')
     clearAllCachedSessions()
-    expect(await validateSession(env, session.token)).toMatchObject({ username: 'admin' })
+    expect(await (await me(env, session.token)).json()).toMatchObject({ data: { username: 'admin' } })
     clearAllCachedSessions()
 
     await revokeSession(env.DB, session.token, session.expires_at)
-    expect(await validateSession(env, session.token)).toBeNull()
+    expect((await me(env, session.token)).status).toBe(401)
   })
 
   it('revokes only the selected token', async () => {
@@ -53,8 +57,8 @@ describe('session revocation', () => {
 
     await revokeSession(env.DB, first.token, first.expires_at)
     clearAllCachedSessions()
-    expect(await validateSession(env, first.token)).toBeNull()
-    expect(await validateSession(env, second.token)).toMatchObject({ username: 'admin' })
+    expect((await me(env, first.token)).status).toBe(401)
+    expect(await (await me(env, second.token)).json()).toMatchObject({ data: { username: 'admin' } })
   })
 
   it('keys records on the token digest, never the raw token', async () => {
@@ -92,7 +96,7 @@ describe('session revocation', () => {
     const session = await createSession(env, 'admin')
     kvValues.set(await revokedSessionKey(session.token), '1')
     clearAllCachedSessions()
-    expect(await validateSession(env, session.token)).toBeNull()
+    expect((await me(env, session.token)).status).toBe(401)
   })
 
   it('keeps positive validation cached only until the 15-second boundary', async () => {
@@ -103,7 +107,7 @@ describe('session revocation', () => {
       const { env, instance } = createEnv()
       const session = await createSession(env, 'admin')
       clearAllCachedSessions()
-      expect(await validateSession(env, session.token)).toMatchObject({ username: 'admin' })
+      expect(await (await me(env, session.token)).json()).toMatchObject({ data: { username: 'admin' } })
       const initialRevocationReads = instance.statements.filter((sql) => sql.includes('FROM session_revocations')).length
       Date.now = () => now + 14_999
       await validateSession(env, session.token)
@@ -130,13 +134,52 @@ describe('POST /api/logout', () => {
     const response = await logout(env, session.token)
     expect(response.status).toBe(200)
     clearAllCachedSessions()
-    expect(await validateSession(env, session.token)).toBeNull()
+    expect((await me(env, session.token)).status).toBe(401)
   })
 
   it('reports the revocation as done when the D1 tombstone lands', async () => {
     const { env } = createEnv()
     const session = await createSession(env, 'admin')
     expect(await (await logout(env, session.token)).json()).toEqual({ code: 0, msg: 'ok', data: { revoked: true } })
+  })
+
+  it.each(['missing', 'unavailable'] as const)('revokes in D1 without cached auth when legacy KV is %s', async (state) => {
+    const { env } = createEnv()
+    const session = await createSession(env, 'admin')
+    clearAllCachedSessions()
+    const target = { ...env, SESSION: state === 'missing' ? undefined : {
+      ...env.SESSION, get: async () => { throw new Error('legacy KV down') },
+    } } as unknown as Env
+    // Exercise the same double middleware mount as the production protected sub-app.
+    const response = await authRoutes.request('https://example.test/logout', {
+      method: 'POST', headers: { authorization: `Bearer ${session.token}` },
+    }, target)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ code: 0, data: { revoked: true } })
+    expect(await isSessionRevoked(env.DB, session.token)).toBe(true)
+    expect((await me(env, session.token)).status).toBe(401)
+  })
+
+  it('rejects a legacy-revoked token at logout when the compatibility store is available', async () => {
+    const { env, kvValues, instance } = createEnv()
+    const session = await createSession(env, 'admin')
+    kvValues.set(await revokedSessionKey(session.token), '1')
+    clearAllCachedSessions()
+    const response = await logout(env, session.token)
+    expect(response.status).toBe(401)
+    expect(instance.sqlite.prepare('SELECT * FROM session_revocations').all()).toEqual([])
+  })
+
+  it('does not cache logout authorization after D1 write failure without legacy KV', async () => {
+    const { env, instance } = createEnv()
+    const session = await createSession(env, 'admin')
+    clearAllCachedSessions()
+    const failing = { DB: { ...instance.db, prepare(sql: string) {
+      if (sql.includes('INSERT INTO session_revocations')) throw new Error('D1 write down')
+      return instance.db.prepare(sql)
+    } } } as unknown as Env
+    expect(await (await logout(failing, session.token)).json()).toMatchObject({ data: { revoked: false } })
+    expect((await me(failing, session.token)).status).toBe(401)
   })
 
   it('reports D1 write failures while still letting the client clear local auth', async () => {

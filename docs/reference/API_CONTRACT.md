@@ -44,7 +44,7 @@
 - `authRequired`：读取 Bearer token，用 `settings.jwt_secret` 校验 HS256 签名和 `exp`，再查 D1 撤销表；仅缓存正向验证结果最多 15 秒（从本次验证开始计时，缓存命中不续期；同一实例同一会话并发缓存未命中可能分别查询，非后台定时轮询）。签名、过期或撤销不通过返回 401；撤销查询失败按错误处理，不会放行未缓存会话。为兼容升级前的撤销记录，还会检查 KV 旧格式墓碑。
 - **路由鉴权按构造保证**：`worker/index.ts` 把 API 拆成公开子应用 `publicApi`（唯一的公开清单，见下方「公开接口」「安装接口」与 `/login`、`/recover`、图标代理）和受保护子应用 `protectedApi`（`use('*', authRequired)`，在全部公开处理器之后挂载）。新增接口默认受保护；未登录访问未知的 `/api/*` 路径或公开路径的未定义方法时返回 401 / `code=1001`（此前为 `code=1003` not found），登录后仍返回 not found。`tests/unit/routeAuth.test.ts` 枚举受保护子应用的全部路由断言无 token / 伪造 token 均为 401，并对公开路由清单做快照。
 - 会话是无状态 JWT，payload 为 `{ username, exp, jti }`。`jti` 保证同一毫秒内的两次登录也会签出不同 token，否则「退出这台设备」会连带撤销另一台。
-- `POST /api/logout` 把当前 token 的 SHA-256 摘要写入 D1 `session_revocations`，记录 token 的 `expires_at` 并按过期时间清理。用摘要而不是 token 本身做主键，避免数据库备份泄露仍有效的 bearer token。每个 isolate 正向认证缓存最多 15 秒；缓存到期后直接读 D1 主库，因此另一个 isolate 已处理的 logout 最迟在其正向缓存过期后被观察到（不包含已开始的请求）。旧 KV 墓碑仅为升级兼容保留，KV 自身最终一致，不能作为新的撤销一致性保障。写不进去就等于没退，因此 `LogoutResp` 显式报告写入结果。
+- `POST /api/logout` 把当前 token 的 SHA-256 摘要写入 D1 `session_revocations`，记录 token 的 `expires_at` 并按过期时间清理。用摘要而不是 token 本身做主键，避免数据库备份泄露仍有效的 bearer token。每个 isolate 正向认证缓存最多 15 秒；缓存到期后直接读 D1 主库，因此另一个 isolate 已处理的 logout 最迟在其正向缓存过期后被观察到（不包含已开始的请求）。旧 KV 墓碑仅为升级兼容保留，KV 自身最终一致，不能作为新的撤销一致性保障。普通受保护请求仍 fail-closed 校验旧墓碑；登出则以 D1 写入为准，在 `SESSION` 缺失或 KV 读取失败时仍继续 D1 撤销。D1 写不进去就等于没退，因此 `LogoutResp` 显式报告写入结果。
 - 修改密码和凭据重置走 `rotateJwtSecret`，一次性作废全部会话；新密码哈希与新的 JWT 签名密钥写在**同一条** settings upsert 里（`POST /api/password`、`POST /api/recover`），不会出现「密码已改、旧 token 仍有效」的中间态。
 - D1 `session_revocations` 保存新的会话撤销记录；KV `SESSION` 仅用于升级兼容检查此前的 `revoked:*` 墓碑及安装流程所需的绑定检查。登录失败、点击计数和错误上报限流均使用 D1。
 - **登录失败限流**使用 D1 的 `install_rate_limits` 表和原子 upsert；每个来源 IP 10 分钟最多 5 次失败，多个并发请求不会覆盖彼此的计数；计数前按 `reset_at` 索引清理所有过期行。登录正文限制 4 KiB、密码最多 256 个字符，超限不进入 PBKDF2。登录成功后清除该 IP 的失败记录。
@@ -106,9 +106,9 @@
 | --- | --- | --- |
 | `{ revoked: true }` | D1 撤销记录已写入 | 登出 isolate 立即清除本地缓存；其它 isolate 在既有正向缓存到期后（最多 15 秒）重新查 D1 并拒绝 |
 | `{ revoked: false, reason: 'store_unavailable' }` | D1 撤销写入失败 | **仍然有效到 `exp`**（部署默认 30 天） |
-| `{ revoked: false, reason: 'store_unconfigured' }` | 请求进来时缺少 D1 或兼容检查所需的 `SESSION` 绑定，撤销被整体跳过 | **仍然有效到 `exp`** |
+| `{ revoked: false, reason: 'store_unconfigured' }` | 请求进来时缺少 D1 绑定，无法写入权威撤销记录 | **仍然有效到 `exp`** |
 
-后两种情况下前端照常清除本地登录态，但会额外提示「服务端未能作废旧的登录令牌」并给出可执行的补救动作——改密码走 `rotateJwtSecret`，一次性作废全部会话。这两种结果的**后果相同、原因不同**，因此用 `reason` 区分而不是合并成一个布尔值：`store_unconfigured` 是部署配置问题（照 `TROUBLESHOOTING.md` 补绑定），`store_unavailable` 是运行时故障（重试即可）。新的撤销记录只写 D1；旧 KV 墓碑读取失败则鉴权报错，不会把未缓存会话当作未撤销。
+后两种情况下前端照常清除本地登录态，但会额外提示「服务端未能作废旧的登录令牌」并给出可执行的补救动作——改密码走 `rotateJwtSecret`，一次性作废全部会话。这两种结果的**后果相同、原因不同**，因此用 `reason` 区分而不是合并成一个布尔值：`store_unconfigured` 是部署配置问题（照 `TROUBLESHOOTING.md` 补绑定），`store_unavailable` 是运行时故障（重试即可）。新的撤销记录只写 D1；普通未缓存鉴权请求遇到旧 KV 墓碑读取失败时仍报错，不会放行；登出是例外，D1 写入不依赖旧 KV 读取成功。
 
 `store_unconfigured` 的可达窗口在 PROB-31 之后**进一步收窄到「令牌签发后绑定被移除，且 `validateSession` 的 isolate 内存缓存仍命中」的 ≤15 秒内**。原因：`loginRateLimit` 缺绑定时直接返回 `code=1500`，一开始就没有绑定的部署拿不到 token（`/install` 也会先以 `bindings_missing` 拒绝安装）；而缓存过期后 `authRequired` 会直接 401，不会再走到 logout 的这个分支。两条都已实测确认。
 

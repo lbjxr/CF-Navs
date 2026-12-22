@@ -209,7 +209,7 @@ export interface LoginResp {
 // 因此 D1 写入失败必须能被调用方分辨，不能一律当成纯成功。
 export type LogoutRevocationFailure =
   | 'store_unavailable' // D1 撤销写入抛错
-  | 'store_unconfigured' // 部署缺少撤销所需的 D1 或 SESSION 绑定
+  | 'store_unconfigured' // 部署缺少 D1 绑定
 export type LogoutResp =
   | { revoked: true }
   | { revoked: false; reason: LogoutRevocationFailure }

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { resetJwtSecretCache } from '../../worker/lib/jwt'
 import { createSession } from '../../worker/lib/session'
 import { hasSessionBinding } from '../../worker/lib/sessionStore'
-import { clearAllCachedSessions, validateSession } from '../../worker/middleware/auth'
+import { clearAllCachedSessions } from '../../worker/middleware/auth'
 import authRoutes from '../../worker/routes/auth'
 import type { Env } from '../../worker/types'
 
@@ -98,12 +98,12 @@ describe('缺 SESSION 绑定时的鉴权路径', () => {
 
     // 绑定在位时正常通过
     clearAllCachedSessions()
-    expect(await validateSession(env, session.token)).toMatchObject({ username: 'admin' })
+    expect(await (await authRoutes.request('https://nav.example.com/me', { headers: { Authorization: `Bearer ${session.token}` } }, env)).json()).toMatchObject({ data: { username: 'admin' } })
 
     // 同一个 token、同一个 D1（jwt_secret 相同、签名照样验得过），只是绑定不见了。
     // 静默跳过的话这里会返回会话，等于「撤销名单不存在」而调用方无从得知。
     clearAllCachedSessions()
-    expect(await validateSession({ DB: env.DB } as unknown as Env, session.token)).toBeNull()
+    expect((await authRoutes.request('https://nav.example.com/me', { headers: { Authorization: `Bearer ${session.token}` } }, { DB: env.DB } as unknown as Env)).status).toBe(401)
   })
 
   it('受保护端点因此返回 401，不返回数据', async () => {

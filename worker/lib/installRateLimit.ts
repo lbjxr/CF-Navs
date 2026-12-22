@@ -15,7 +15,6 @@ const CREATE_RATE_LIMIT_TABLE_SQL = `
 
 export async function ensureInstallRateLimitTable(db: D1Database): Promise<void> {
   await db.prepare(CREATE_RATE_LIMIT_TABLE_SQL).run()
-  await db.prepare('CREATE INDEX IF NOT EXISTS idx_install_rate_limits_reset ON install_rate_limits(reset_at)').run()
 }
 
 export async function readInstallFailures(db: D1Database, clientKey: string): Promise<LoginRateLimitState | null> {

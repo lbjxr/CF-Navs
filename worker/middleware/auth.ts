@@ -67,46 +67,47 @@ export async function clearAllSessions(
   await rotateJwtSecret(env.DB, alsoWrite)
 }
 
-export async function validateSession(env: Env, token: string): Promise<SessionValue | null> {
+export async function validateSession(env: Env, token: string, logout = false): Promise<SessionValue | null> {
   const now = Date.now()
   const cached = sessionMemoryCache.get(token)
-  if (cached && cached.expiresAt > now && cached.session.exp > now) {
-    return cached.session
-  }
-  if (cached) {
-    sessionMemoryCache.delete(token)
-  }
+  if (cached && cached.expiresAt > now && cached.session.exp > now) return cached.session
+  if (cached) sessionMemoryCache.delete(token)
 
   const secret = await getJwtSecret(env.DB)
   let payload = await verifyJwt(token, secret)
   if (!payload) {
-    // 另一 isolate 刚轮换过密钥时，本 isolate 的缓存可能还是旧值：按需重读一次再校验。
     const refreshed = await refreshJwtSecretAfterVerifyFailure(env.DB)
     if (refreshed) payload = await verifyJwt(token, refreshed)
   }
-  if (!payload) {
+  if (!payload || !payload.username || typeof payload.exp !== 'number' || payload.exp <= Date.now()) {
     sessionMemoryCache.delete(token)
     return null
   }
 
-  const session: SessionValue = {
-    username: payload.username as string,
-    exp: payload.exp as number,
-  }
-
-  if (!session.username || typeof session.exp !== 'number' || session.exp <= Date.now()) {
+  const session: SessionValue = { username: payload.username as string, exp: payload.exp as number }
+  if (!env.DB || typeof env.DB.prepare !== 'function' || await isSessionRevoked(env.DB, token)) {
     sessionMemoryCache.delete(token)
     return null
   }
 
-  // Cache expiry starts before primary D1 lookup; KV only honors pre-upgrade revocations.
-  if (!hasSessionBinding(env) || await isSessionRevoked(env.DB, token) ||
-    await env.SESSION.get(await revokedSessionKey(token)) !== null) {
+  const legacyStoreAvailable = hasSessionBinding(env)
+  if (!legacyStoreAvailable && !logout) {
     sessionMemoryCache.delete(token)
     return null
   }
+  if (legacyStoreAvailable) {
+    try {
+      if (await env.SESSION.get(await revokedSessionKey(token)) !== null) {
+        sessionMemoryCache.delete(token)
+        return null
+      }
+    } catch (error) {
+      if (!logout) throw error
+    }
+  }
 
-  cacheValidatedSession(token, session, now)
+  if (logout) clearCachedSession(token)
+  else cacheValidatedSession(token, session, now)
   return session
 }
 
@@ -121,7 +122,7 @@ export const authRequired: MiddlewareHandler<HonoEnv> = async (c, next) => {
   }
 
   const startedAt = performance.now()
-  const session = await validateSession(c.env, token)
+  const session = await validateSession(c.env, token, c.req.method === 'POST' && c.req.path.endsWith('/logout'))
   if (c.req.path === '/api/admin/data' || (c.req.method === 'GET' && /^\/api\/bookmarks\/[1-9][0-9]*$/.test(c.req.path))) {
     appendServerTiming(c, 'auth', startedAt)
   }
