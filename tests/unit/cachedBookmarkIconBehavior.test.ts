@@ -37,7 +37,6 @@ vi.mock('../../src/lib/localBookmarkIconCache', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/lib/localBookmarkIconCache')>()
   return {
     ...actual,
-    readCachedBookmarkIconDataUri: vi.fn(() => null),
     deleteCachedBookmarkIcon: vi.fn(async () => { }),
     revokeLocalIconUrl: vi.fn(),
     fetchCachedBookmarkIconUrl: vi.fn((key: string) => new Promise((resolve) => { h.pending.push({ key, resolve }) })),
@@ -63,7 +62,6 @@ beforeEach(() => {
   h.visible.length = 0
   h.pending.length = 0
   h.stopVisibility.mockClear()
-  vi.mocked(cache.readCachedBookmarkIconDataUri).mockClear()
   vi.mocked(cache.deleteCachedBookmarkIcon).mockClear()
   vi.mocked(cache.revokeLocalIconUrl).mockClear()
   vi.mocked(cache.fetchCachedBookmarkIconUrl).mockClear()
@@ -84,7 +82,6 @@ describe('CachedBookmarkIcon', () => {
     expect(img()!.getAttribute('loading')).toBe('lazy')
     expect(cache.fetchCachedBookmarkIconUrl).toHaveBeenCalledTimes(1)
     expect(h.pending[0].key).toBe(keyOf(7, 'https://e.com/i.png'))
-    expect(cache.readCachedBookmarkIconDataUri).toHaveBeenCalledWith(keyOf(7, 'https://e.com/i.png'))
 
     await settle(0, 'blob:local')
     expect(img()!.getAttribute('src')).toBe('blob:local')

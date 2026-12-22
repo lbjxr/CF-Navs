@@ -85,7 +85,7 @@ export function pageGuideState() {
   return {
     seen,
     present: Boolean(overlay),
-    closed: seen && (!overlay || overlay.classList.contains('closed')),
+    closed: Boolean(overlay && (overlay.classList.contains('closed') || seen)),
   }
 }
 

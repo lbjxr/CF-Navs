@@ -7,10 +7,12 @@
 // 随之全部失效，与方案「迁移即轮换密钥」一致。KV 不迁移（限流/撤销记录重新积累）。
 
 import { DatabaseSync } from 'node:sqlite'
+import { rmSync } from 'node:fs'
 
 export interface ImportReport {
   integrity: string
   foreignKeyViolations: number
+  missingCoreTables: string[]
   tables: Record<string, number>
   schemaVersion: string | null
   dataVersion: string | null
@@ -66,6 +68,8 @@ export function importD1Export(exportSql: string, targetPath: string): ImportRep
       }
     }
 
+    const missingCoreTables = ['categories', 'bookmarks', 'settings'].filter((table) => tables[table] < 0)
+
     let bookmarksWithIconBlob = 0
     if (tables.bookmarks >= 0) {
       bookmarksWithIconBlob = Number(
@@ -85,6 +89,7 @@ export function importD1Export(exportSql: string, targetPath: string): ImportRep
     return {
       integrity,
       foreignKeyViolations: fkViolations,
+      missingCoreTables,
       tables,
       schemaVersion: setting('schema_version'),
       dataVersion: setting('data_version'),
@@ -92,7 +97,11 @@ export function importD1Export(exportSql: string, targetPath: string): ImportRep
       bookmarksWithIconBlob,
       jwtSecretRotated,
     }
-  } finally {
+  } catch (error) {
     sqlite.close()
+    rmSync(targetPath, { force: true })
+    throw error
+  } finally {
+    try { sqlite.close() } catch { /* already closed after an import failure */ }
   }
 }

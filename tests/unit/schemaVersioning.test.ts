@@ -92,10 +92,24 @@ describe('versioned schema migrations', () => {
     expect(storedVersion(instance)).toBe(LATEST_SCHEMA_VERSION)
     expect(columns(instance, 'categories')).toEqual(expect.arrayContaining(['parent_id', 'is_private', 'icon_blob', 'icon_revision', 'icon_write_epoch']))
     expect(columns(instance, 'bookmarks')).toEqual(expect.arrayContaining(['icon_source', 'icon_blob', 'icon_background_color', 'description_mode', 'is_private', 'click_count', 'icon_revision', 'icon_write_epoch']))
+    expect(hasTable(instance, 'error_report_rate_limits')).toBe(true)
     expect(instance.sqlite.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type = 'trigger'").get()).toEqual({ n: 12 })
     expect(instance.sqlite.prepare("SELECT value FROM settings WHERE key = 'site_title'").get()).toEqual({ value: '"Old"' })
     expect(instance.sqlite.prepare("SELECT 1 FROM settings WHERE key = 'icon_dataset_epoch'").get()).toBeTruthy()
     expect(instance.sqlite.prepare('SELECT title, click_count FROM bookmarks').all()).toEqual([{ title: 'A', click_count: 0 }])
+  })
+
+  it('adds error_report_rate_limits to a v4 database that predates the table', async () => {
+    const v4Schema = schema.replace(/CREATE TABLE IF NOT EXISTS error_report_rate_limits \([\s\S]*?\);\n/, '')
+    expect(v4Schema).not.toContain('error_report_rate_limits')
+    const instance = database(v4Schema)
+    instance.sqlite.exec("INSERT INTO settings (key, value) VALUES ('schema_version', '4')")
+    expect(hasTable(instance, 'error_report_rate_limits')).toBe(false)
+
+    await ensureSchema(instance.db)
+
+    expect(hasTable(instance, 'error_report_rate_limits')).toBe(true)
+    expect(storedVersion(instance)).toBe(LATEST_SCHEMA_VERSION)
   })
 
   it('is idempotent when rerun, including the forced repair path', async () => {

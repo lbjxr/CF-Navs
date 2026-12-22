@@ -25,7 +25,7 @@ vi.mock('../../src/lib/toast', () => ({
   },
 }))
 
-import { createImportExportState, exportDataToFile } from '../../src/lib/appImportExport'
+import { createImportExportState, exportDataToFile, importDataFromFile } from '../../src/lib/appImportExport'
 
 const remoteData: AdminData = {
   categories: [{ id: 1, parent_id: null, title: 'Fresh category', icon: null, sort: 0, created_at: 1 }],
@@ -46,6 +46,21 @@ const remoteData: AdminData = {
   }],
   settings: null,
 }
+
+describe('bounded browser bookmark import', () => {
+  it('rejects an oversized HTML file before reading it', async () => {
+    const text = vi.fn(async () => '<DL><A HREF="https://example.com">Example</A></DL>')
+    const state = createImportExportState()
+    await importDataFromFile(state, { name: 'bookmarks.html', size: 20 * 1024 * 1024 + 1, text } as unknown as File, 'browser-html', 'merge', {
+      adminData: remoteData,
+      requestConfirmation: vi.fn(async () => true),
+      applyLoggedInData: vi.fn(),
+      persistCurrentAdminData: vi.fn(async () => undefined),
+    })
+    expect(text).not.toHaveBeenCalled()
+    expect(state.backupError).toContain('过大')
+  })
+})
 
 describe('fresh backup export', () => {
   let downloadedJson = ''

@@ -123,6 +123,10 @@ describe('acceptance modal readiness and action bar contract', () => {
     document.querySelector('[data-testid="home-guide-overlay"]')!.classList.add('closed')
     expect(pageGuideState()).toEqual({ seen: true, present: true, closed: true })
   })
+  it('accepts the loading-state close before the guide script writes seen storage', () => {
+    document.body.innerHTML = '<div data-testid="home-guide-overlay" class="closed"><div class="guide-status">正在加载指南…</div></div>'
+    expect(pageGuideState()).toEqual({ seen: false, present: true, closed: true })
+  })
 })
 
 describe('acceptance precache readiness', () => {

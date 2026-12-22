@@ -42,14 +42,22 @@ function indexOfAsciiSequence(
 export async function readHtmlHeadBytes(
   stream: ReadableStream<Uint8Array>,
   maxBytes = MAX_HTML_BYTES,
+  signal?: AbortSignal,
 ): Promise<Uint8Array> {
   const reader = stream.getReader()
   const buffer = new Uint8Array(maxBytes)
   let length = 0
+  let onAbort: (() => void) | undefined
+  const aborted = signal ? new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+    if (signal.aborted) onAbort()
+    else signal.addEventListener('abort', onAbort, { once: true })
+  }) : null
 
   try {
     while (length < maxBytes) {
-      const { done, value } = await reader.read()
+      const read = reader.read()
+      const { done, value } = await (aborted ? Promise.race([read, aborted]) : read)
       if (done) break
       if (!value || value.length === 0) continue
 
@@ -61,6 +69,7 @@ export async function readHtmlHeadBytes(
       if (indexOfAsciiSequence(buffer, HEAD_END, searchFrom, length) >= 0) break
     }
   } finally {
+    if (signal && onAbort) signal.removeEventListener('abort', onAbort)
     // 有意吞掉：读够 <head> 后提前释放连接，流已结束 / 已出错时取消失败无需处理。
     void reader.cancel().catch(() => undefined)
   }
@@ -73,9 +82,8 @@ export type PageFetchResult = {
   finalUrl: string
 }
 
-// 带超时的出网 fetch：避免某个上游连接挂起导致整个请求长时间卡住。
-// 注意 fetch 在响应头到达时就 resolve，所以这个超时不覆盖读 body 的过程；
-// 调用方需要自己再套一层整体 deadline。
+// 带超时的出网 fetch：适合只需要响应头的探测请求。
+// 需要读取正文的调用方自行保留 AbortController 到正文读取结束。
 // 重定向一律经 fetchFollowingSafeRedirects 手动跟随并逐跳过滤（SSRF）；
 // 目标被拒绝时抛 BlockedFetchTargetError，调用方的既有 catch 按失败处理。
 export async function fetchWithTimeout(
@@ -84,11 +92,16 @@ export async function fetchWithTimeout(
   timeoutMs = FETCH_TIMEOUT_MS,
 ): Promise<SafeFetchResult> {
   const controller = new AbortController()
+  const parentSignal = init.signal ?? null
+  const abortFromParent = () => controller.abort(parentSignal?.reason)
+  if (parentSignal?.aborted) abortFromParent()
+  else parentSignal?.addEventListener('abort', abortFromParent, { once: true })
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
     return await fetchFollowingSafeRedirects(url, { ...init, signal: controller.signal })
   } finally {
     clearTimeout(timer)
+    parentSignal?.removeEventListener('abort', abortFromParent)
   }
 }
 
@@ -124,9 +137,14 @@ function isBlockedIpv6(hostname: string): boolean {
   const address = hostname.slice(1, -1)
   if (address === '::1' || address === '::') return true
 
-  // IPv4-mapped / IPv4-compatible，例如 ::ffff:127.0.0.1
-  const mapped = address.match(/^::(?:ffff:)?(\d{1,3}(?:\.\d{1,3}){3})$/)
-  if (mapped) return isBlockedIpv4(mapped[1])
+  // URL normalizes IPv4-mapped and compatible literals to two hexadecimal groups.
+  const mapped = address.match(/^::(?:ffff:)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/)
+  if (mapped) {
+    const high = Number.parseInt(mapped[1], 16)
+    const low = Number.parseInt(mapped[2], 16)
+    const ipv4 = `${high >>> 8}.${high & 255}.${low >>> 8}.${low & 255}`
+    return isBlockedIpv4(ipv4)
+  }
 
   const head = address.split(':')[0]
   if (!head) return false
@@ -209,6 +227,7 @@ export async function fetchFollowingSafeRedirects(
   let method = (init.method ?? 'GET').toUpperCase()
 
   for (let hop = 0; ; hop++) {
+    if (init.signal?.aborted) throw init.signal.reason ?? new DOMException('Aborted', 'AbortError')
     const response = await fetch(target.toString(), { ...init, method, redirect: 'manual' })
     const location = isRedirectStatus(response.status) ? response.headers.get('Location') : null
     if (!location) return { response, finalUrl: target.toString() }
@@ -255,28 +274,84 @@ export function resolveHttpUrl(raw: string, baseUrl: string): string | null {
   }
 }
 
+// REQ-23: 目标尺寸 — 图标在 UI 中最大约 64px，最接近该尺寸的候选最清晰。
+const ICON_WANT_SIZE = 64
+
+// REQ-23: 排序分数，越小越优先。
+// ≥ ICON_WANT_SIZE 时取最小的超过值（越接近越好），< ICON_WANT_SIZE 时用很大的偏移量
+// 把小尺寸推到后面，同为未知尺寸（0）的候选在最末。
+function iconSizeRank(size: number): number {
+  if (size <= 0) return Number.MAX_SAFE_INTEGER
+  if (size >= ICON_WANT_SIZE) return size
+  return 1_000_000 - size // 越大越好，但整体排在已知大图之后
+}
+
+type IconCandidate = {
+  url: string
+  svg: boolean
+  size: number // 0 表示未知
+}
+
 export function extractIconCandidates(html: string, baseUrl: string): string[] {
   const matches = html.match(/<link\b[^>]*>/gi) ?? []
   const seen = new Set<string>()
-  const candidates: string[] = []
+  const candidates: IconCandidate[] = []
 
   for (const tag of matches) {
     const rel = extractAttribute(tag, 'rel')
     const href = extractAttribute(tag, 'href')
-    if (!rel || !href || !/\bicon\b/i.test(rel)) {
-      continue
-    }
+    if (!rel || !href) continue
+
+    const relLower = rel.toLowerCase()
+    // REQ-22: apple-touch-icon 먼저 판별 — \bicon\b 는 "apple-touch-icon" 안의
+    // "icon"에도 매치되므로 apple-touch 여부를 먼저 확인해야 isIcon 과 겹치지 않는다.
+    const isAppleTouch =
+      /\bapple-touch-icon\b/.test(relLower) || /\bapple-touch-icon-precomposed\b/.test(relLower)
+    const isIcon = !isAppleTouch && /\bicon\b/.test(relLower)
+
+    if (!isIcon && !isAppleTouch) continue
 
     const resolved = resolveHttpUrl(href, baseUrl)
-    if (!resolved || seen.has(resolved)) {
-      continue
-    }
+    if (!resolved || seen.has(resolved)) continue
 
     seen.add(resolved)
-    candidates.push(resolved)
+
+    // REQ-23: 判断是否 SVG
+    const pathLower = resolved.split('?')[0].toLowerCase()
+    const isSvg = pathLower.endsWith('.svg')
+
+    // REQ-23: 从 sizes 属性读取尺寸，取最大值；apple-touch-icon 无 sizes 时默认 180px
+    const sizesAttr = extractAttribute(tag, 'sizes')
+    let size = parseBestIconSize(sizesAttr)
+    if (size === 0 && isAppleTouch && !isIcon) size = 180
+
+    candidates.push({ url: resolved, svg: isSvg, size })
   }
 
-  return candidates
+  // REQ-23: SVG 优先，然后按尺寸接近 ICON_WANT_SIZE 排序，未知尺寸垫底
+  candidates.sort((a, b) => {
+    if (a.svg !== b.svg) return a.svg ? -1 : 1
+    return iconSizeRank(a.size) - iconSizeRank(b.size)
+  })
+
+  return candidates.map((c) => c.url)
+}
+
+// 从 sizes 属性（如 "32x32 64x64 any"）中取最接近 ICON_WANT_SIZE 的尺寸，
+// 返回 0 表示未知或 "any"（不能比具体值更优）。
+function parseBestIconSize(sizes: string | null): number {
+  if (!sizes) return 0
+  if (/^\s*any\s*$/i.test(sizes)) return 0
+
+  let best = 0
+  for (const part of sizes.split(/\s+/)) {
+    const m = part.match(/^(\d{1,4})x(\d{1,4})$/i)
+    if (!m) continue
+    const side = Math.max(Number(m[1]), Number(m[2]))
+    if (side <= 0) continue
+    if (best === 0 || iconSizeRank(side) < iconSizeRank(best)) best = side
+  }
+  return best
 }
 
 // ========== 编码处理 ==========
@@ -365,18 +440,27 @@ export function decodeHtmlBytes(input: ArrayBuffer | Uint8Array, contentType: st
   return createDecoder(extractCharsetLabel(contentType, head)).decode(body)
 }
 
-export async function fetchPageHtml(url: string): Promise<PageFetchResult | null> {
+export async function fetchPageHtml(url: string, timeoutMs = FETCH_TIMEOUT_MS, parentSignal?: AbortSignal): Promise<PageFetchResult | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let abortFromParent: (() => void) | undefined
   try {
-    const { response, finalUrl } = await fetchWithTimeout(url, {
+    const controller = new AbortController()
+    abortFromParent = () => controller.abort(parentSignal?.reason)
+    if (parentSignal?.aborted) abortFromParent()
+    else parentSignal?.addEventListener('abort', abortFromParent, { once: true })
+    timer = setTimeout(() => controller.abort(), timeoutMs)
+    const { response, finalUrl } = await fetchFollowingSafeRedirects(url, {
       headers: {
         Accept: HTML_ACCEPT,
         // Workers 默认不带 UA，部分站点直接 403，会同时拖低图标和标题命中率。
         'User-Agent': 'Mozilla/5.0 (compatible; CF-Navs/1.0)',
         'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
       },
+      signal: controller.signal,
     })
 
     if (!response.ok) {
+      clearTimeout(timer)
       return { html: null, finalUrl }
     }
 
@@ -386,17 +470,22 @@ export async function fetchPageHtml(url: string): Promise<PageFetchResult | null
       !normalizedContentType.includes('text/html') &&
       !normalizedContentType.includes('application/xhtml+xml')
     ) {
+      clearTimeout(timer)
       return { html: null, finalUrl }
     }
 
     // 只读到 </head> 就断开；没有 body 流时退回一次性读取。
     const bytes = response.body
-      ? await readHtmlHeadBytes(response.body)
+      ? await readHtmlHeadBytes(response.body, MAX_HTML_BYTES, controller.signal)
       : new Uint8Array(await response.arrayBuffer())
+    clearTimeout(timer)
 
     return { html: decodeHtmlBytes(bytes, contentType), finalUrl }
   } catch {
     return null
+  } finally {
+    if (timer) clearTimeout(timer)
+    if (parentSignal && abortFromParent) parentSignal.removeEventListener('abort', abortFromParent)
   }
 }
 

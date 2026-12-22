@@ -221,6 +221,8 @@ function objectIconHandler(
       authorized = access.authorized
       // The authoritative ancestor/privacy check precedes every shared-cache lookup.
       // Invisible and unknown objects return the same uncached response.
+      // The public-mode gate lives inside that visibility query, so a private site
+      // still answers anonymously without a second D1 round trip per icon.
       if (!authorized && !await anonymouslyVisible(c.env.DB, id)) {
         return fallbackIconResponse('', '', ICON_FAILURE_CACHE)
       }

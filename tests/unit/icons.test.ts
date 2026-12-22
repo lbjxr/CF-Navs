@@ -26,6 +26,9 @@ describe('icon helpers', () => {
     expect(iconifyNameFromUrl('https://icon-sets.iconify.design/logos/github-icon/')).toBe('logos:github-icon')
     expect(isIconifyIconUrl('https://api.iconify.design/logos/github-icon.svg')).toBe(true)
     expect(isIconifyIconUrl('https://example.com/logos/github-icon.svg')).toBe(false)
+    // Malformed percent-encoding must not throw while parsing icon candidates.
+    expect(iconifyNameFromUrl('https://api.iconify.design/%E0%A4%A/home.svg')).toBeNull()
+    expect(isIconifyIconUrl('https://icon-sets.iconify.design/%E0%A4%A/home/')).toBe(false)
   })
 
   it('derives simple-icons candidates from bookmark domains', () => {

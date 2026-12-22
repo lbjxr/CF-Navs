@@ -24,6 +24,7 @@
   } from '../../lib/adminListState'
   import { getBookmarkFallbackIcon, getBookmarkIconUrl, hasBookmarkImageIcon } from '../../lib/bookmarkIconDisplay'
   import { iconAccessKey, withIconAccessKey } from '../../lib/iconAccessKey'
+  import { configStore } from '../../lib/stores'
   import { findCategoryTreeOption } from '../../lib/categorySelect'
   import CategoryTreeSelect from '../CategoryTreeSelect.svelte'
   import { truncateUnicodeText } from '../../lib/truncateUnicodeText'
@@ -91,7 +92,9 @@
   // 以下按原 `$:` 的拓扑顺序声明。两条写回自身的语句（页码夹回、选择剔除）改为 $effect.pre，
   // 与原语句一样先于 DOM 更新执行，只在值确实变化时写回。
   const filteredBookmarks = $derived(sortAdminBookmarks(filterAdminBookmarks(bookmarks, categories, search), { field: sortField, direction: sortDirection }, categories))
-  const hiddenCategoryIds = $derived(getHiddenCategoryIds(categories))
+  // 站点整体不公开时，所有分类（含公开的）都要带授权 key。
+  const siteVisibleToAnonymous = $derived($configStore.data?.public_mode !== false)
+  const hiddenCategoryIds = $derived(getHiddenCategoryIds(categories, siteVisibleToAnonymous))
   const totalPages = $derived(getAdminListTotalPages(filteredBookmarks.length))
   $effect.pre(() => {
     const next = clampAdminListPage(page, totalPages)

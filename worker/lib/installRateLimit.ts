@@ -40,7 +40,7 @@ export async function consumeInstallAttempt(db: D1Database, clientKey: string): 
           WHEN install_rate_limits.reset_at <= ? THEN excluded.reset_at
           ELSE install_rate_limits.reset_at
         END
-      RETURNING count, reset_at
+      RETURNING count, reset_at AS resetAt
     `)
     .bind(clientKey, now + RATE_LIMIT_WINDOW_MS, now, now)
     .first<LoginRateLimitState>()

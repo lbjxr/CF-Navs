@@ -40,7 +40,8 @@ class FakeDb {
           return { ok: 1 }
         }
         if (sql.includes('SELECT count, reset_at AS resetAt')) {
-          return this.rateLimits.get(String(params[0])) ?? null
+          const state = this.rateLimits.get(String(params[0]))
+          return state ? { count: state.count, resetAt: state.resetAt } : null
         }
         if (sql.includes('INSERT INTO install_rate_limits')) {
           const key = String(params[0])
@@ -51,7 +52,7 @@ class FakeDb {
             ? { count: 1, resetAt: nextResetAt }
             : { count: current.count + 1, resetAt: current.resetAt }
           this.rateLimits.set(key, next)
-          return next
+          return { count: next.count, resetAt: next.resetAt }
         }
         return null
       },

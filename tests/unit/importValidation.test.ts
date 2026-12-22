@@ -80,6 +80,32 @@ describe('import payload validation', () => {
       message: 'invalid settings',
     })
   })
+
+  it('applies the same settings type and length limits as PUT /api/settings', () => {
+    expect(validateImportPayload({ ...validPayload, settings: { public_mode: 'yes' } })).toEqual({
+      ok: false,
+      message: 'invalid settings: public_mode',
+    })
+    expect(validateImportPayload({ ...validPayload, settings: { backgrounds: { light: { type: 'color', value: '#fff', blur: 0, mask: 0, maskColor: '#000' } } } })).toEqual({
+      ok: false,
+      message: 'invalid settings: backgrounds.dark',
+    })
+    const oversized = validateImportPayload({ ...validPayload, settings: { custom_js: 'x'.repeat(65_537) } })
+    expect(oversized).toEqual({ ok: false, message: 'custom_js exceeds the 65536 character limit' })
+    expect(validateImportPayload({
+      ...validPayload,
+      settings: {
+        site_title: 'OK',
+        background: { type: 'color', value: '#fff', blur: 0, mask: 0, maskColor: '#000' },
+        backgrounds: {
+          light: { type: 'color', value: '#fff', blur: 0, mask: 0, maskColor: '#000' },
+          dark: { type: 'color', value: '#000', blur: 0, mask: 0, maskColor: '#fff' },
+        },
+        navigation: { position: 'left', always_expanded: false, top_layout: 'scroll' },
+        search_engine: { current: 'Google', engines: [] },
+      },
+    }).ok).toBe(true)
+  })
 })
 
 describe('import payload size limits', () => {

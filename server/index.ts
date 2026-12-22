@@ -41,11 +41,22 @@ const server = serve(
 )
 
 let shuttingDown = false
+const SHUTDOWN_GRACE_MS = 10_000
 async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return
   shuttingDown = true
   console.log(`[node] received ${signal}, shutting down…`)
-  server.close()
+  // Stop accepting connections and wait for in-flight requests before closing SQLite.
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, SHUTDOWN_GRACE_MS)
+    server.close(() => {
+      clearTimeout(timer)
+      resolve()
+    })
+    if ('closeIdleConnections' in server && typeof server.closeIdleConnections === 'function') {
+      server.closeIdleConnections()
+    }
+  })
   await drain()
   kv.close()
   d1.close()

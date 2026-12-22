@@ -1,7 +1,7 @@
 // Node 进程内响应缓存（替代 Cloudflare caches.default 的 match/put/delete 子集）。
 //
 // 边界：有界（条目数 + 总字节双上限，LRU 淘汰）、非持久化（重启即清）、
-// 只存 GET 且响应不带 no-store/private 的条目，遵守响应自身的 max-age。
+// 只存 GET 且响应不带 no-store/private 的条目，遵守响应自身的 s-maxage / max-age。
 // 共享代码通过全局 caches.default 访问（worker/lib/cache.ts、iconResponses.ts），
 // 由 installGlobalCache 在服务启动时安装。
 
@@ -70,7 +70,9 @@ export function createResponseCache(options: ResponseCacheOptions): ResponseCach
       const cacheControl = response.headers.get('cache-control') ?? ''
       if (/no-store|private/i.test(cacheControl)) return
       const body = new Uint8Array(await response.arrayBuffer())
-      const maxAge = /max-age=(\d+)/i.exec(cacheControl)
+      // 共享缓存语义优先 s-maxage；max-age=0, s-maxage=... 的图标响应不能当成立即过期。
+      const maxAge = /(?:^|[,\s])s-maxage=(\d+)/i.exec(cacheControl)
+        ?? /(?:^|[,\s])max-age=(\d+)/i.exec(cacheControl)
       const entry: CacheEntry = {
         status: response.status,
         headers: [...response.headers.entries()],

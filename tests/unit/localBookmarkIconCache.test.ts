@@ -5,10 +5,8 @@ import {
   fetchBookmarkIcon,
   fetchCachedBookmarkIconUrl,
   isDataImage,
-  readCachedBookmarkIconDataUri,
   readCachedBookmarkIconUrl,
   revokeLocalIconUrl,
-  writeBookmarkIconDataUri,
 } from '../../src/lib/localBookmarkIconCache'
 // Existing URL/cache assertions also exercise the richer production result API.
 const fetchAndCacheBookmarkIconUrl = async (key: string, url: string) => (await fetchBookmarkIcon(key, url)).url
@@ -120,48 +118,14 @@ describe('local bookmark icon cache', () => {
     expect(isDataImage('https://example.com/icon.png')).toBe(false)
   })
 
-  it('does not persist embedded data URIs through the legacy unscoped writer', async () => {
-    const storage = setupLocalStorage()
-    const entries = setupCacheStorage()
-    const cacheKey = createBookmarkIconCacheKey({ id: 1, icon: 'data:image/png;base64,a', iconSource: 'custom' })
-
-    await writeBookmarkIconDataUri(cacheKey, 'data:image/png;base64,a')
-
-    expect(storage.getItem(storageKey(cacheKey))).toBeNull()
-    expect(readCachedBookmarkIconDataUri(cacheKey)).toBeNull()
-    expect(entries.size).toBe(0)
-  })
-
-  it('ignores non-image data URIs', async () => {
-    const cacheKey = createBookmarkIconCacheKey({ id: 1, icon: 'data:text/plain,a', iconSource: 'custom' })
-
-    await writeBookmarkIconDataUri(cacheKey, 'data:text/plain,a')
-
-    expect(readCachedBookmarkIconDataUri(cacheKey)).toBeNull()
-  })
-
-  it('removes old localStorage entries without writing an unscoped replacement', async () => {
-    const localStorage = setupLocalStorage()
-    const firstKey = createBookmarkIconCacheKey({ id: 9, icon: 'data:image/png;base64,old', iconSource: 'custom' })
-    const secondKey = createBookmarkIconCacheKey({ id: 9, icon: 'data:image/png;base64,new', iconSource: 'custom' })
-
-    localStorage.setItem(storageKey(firstKey), 'data:image/png;base64,old')
-    localStorage.setItem(storageKey(secondKey), 'data:image/png;base64,stale')
-    await writeBookmarkIconDataUri(firstKey, 'data:image/png;base64,old')
-    await writeBookmarkIconDataUri(secondKey, 'data:image/png;base64,new')
-
-    expect(localStorage.getItem(storageKey(firstKey))).toBeNull()
-    expect(localStorage.getItem(storageKey(secondKey))).toBeNull()
-    expect(localStorage.keys().filter((key) => key.startsWith(`${STORAGE_PREFIX}9-`))).toHaveLength(0)
-  })
-
   it('deletes cached localStorage entries and degrades without Cache Storage', async () => {
+    const localStorage = setupLocalStorage()
     const cacheKey = createBookmarkIconCacheKey({ id: 3, icon: 'data:image/png;base64,a', iconSource: 'custom' })
+    localStorage.setItem(storageKey(cacheKey), 'data:image/png;base64,a')
 
-    await writeBookmarkIconDataUri(cacheKey, 'data:image/png;base64,a')
     await deleteCachedBookmarkIcon(cacheKey)
 
-    expect(readCachedBookmarkIconDataUri(cacheKey)).toBeNull()
+    expect(localStorage.getItem(storageKey(cacheKey))).toBeNull()
     await expect(readCachedBookmarkIconUrl('missing-cache-key')).resolves.toBeNull()
   })
 

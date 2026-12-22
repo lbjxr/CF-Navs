@@ -149,23 +149,30 @@ publicRoutes.get('/public/data', async (c) => {
   // 匿名请求不理会客户端的 no-cache / Pragma：否则任何人都能用一个请求头强制读 D1，
   // edge cache 形同虚设。新鲜度改由 `?v=<data_version>` 保证：版本前进即换键。
   const requestedVersion = parsePublicDataVersion(c.req.url)
-  const hit = await matchPublicDataCache(c.req.url, requestedVersion)
-  if (hit) return hit
-
+  const forbidden = (config: SiteConfig, current = true) => {
+    const response = forbiddenPublicDataResponse(config)
+    if (current) cachePrivatePublicDataResponse(c, c.req.url, response, requestedVersion)
+    return response
+  }
   let siteConfig: SiteConfig | null = null
   let requestedVersionIsCurrent = true
   if (requestedVersion) {
-    // 带版本未命中：一次轻量 settings 查询确认版本是否仍是当前版本。过期或伪造的 v
-    // 只付这一条小查询，随后复用当前版本的缓存副本（以 no-store 返回），不触发全量聚合读取。
+    // Verify visibility/version before every versioned cache hit so old entries cannot outlive privacy changes.
     const meta = await getSiteConfigWithDataVersion(c.env.DB)
     siteConfig = meta.config
     cacheSiteConfigData(c, c.req.url, siteConfig)
     requestedVersionIsCurrent = meta.version === requestedVersion
-    if (siteConfig.public_mode && !requestedVersionIsCurrent) {
+    if (!siteConfig.public_mode) return forbidden(siteConfig, requestedVersionIsCurrent)
+    if (requestedVersionIsCurrent) {
+      const hit = await matchPublicDataCache(c.req.url, requestedVersion)
+      if (hit) return hit
+    } else {
       const current = await matchPublicDataCache(c.req.url, meta.version)
       if (current) return withNoStore(current)
     }
   } else {
+    const hit = await matchPublicDataCache(c.req.url, null)
+    if (hit) return hit
     siteConfig = await readCachedSiteConfig(c.req.url)
     if (!siteConfig) {
       siteConfig = await getSiteConfig(c.env.DB)
@@ -173,12 +180,6 @@ publicRoutes.get('/public/data', async (c) => {
     }
   }
 
-  // 私有站点的 1005 响应短时缓存在本次请求的键下；过期版本不缓存，避免占用无效键。
-  const forbidden = (config: SiteConfig) => {
-    const response = forbiddenPublicDataResponse(config)
-    if (requestedVersionIsCurrent) cachePrivatePublicDataResponse(c, c.req.url, response, requestedVersion)
-    return response
-  }
   if (!siteConfig.public_mode) return forbidden(siteConfig)
 
   const source = await getPublicDataSource(c.env.DB, false)
@@ -217,6 +218,7 @@ publicRoutes.post('/public/bookmarks/:id/click', async (c) => {
   }
 
   // 限流（每 IP + 书签 10 分钟最多 3 次）与计数在同一个 D1 batch；超限仍返回成功但不计数。
+  // 公开模式在同一条语句里判定：站点只对登录可见时匿名点击既不计数也不建限流行。
   try {
     const outcome = await recordBookmarkClick(c.env.DB, id, getClientIp(c))
     if (outcome === 'not_found') {

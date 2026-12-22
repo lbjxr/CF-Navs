@@ -76,6 +76,9 @@ REQ-15 剩余验收范围（2026-10-11 复核）：
 | REQ-10 | P2 | 书签图标属性契约补齐 | 先裁定 `CachedBookmarkIcon` 是否属于「书签网络图标路径」 | RD REQ-10 |
 | REQ-11 | P2 | 字母头像按 hostname/title 派生稳定高对比色 | — | RD REQ-11 |
 | REQ-09 | P3 | 信息卡标题/描述换字号 token | 有 0.4px 偏差，须先按视觉回归约束确认 | RD REQ-09 |
+| REQ-21 | P2 | favicon 获取：父域名递进查找 | — | 对 `api.foo.com` 依次尝试 `api.foo.com` → `foo.com`，解决 API 子域名无页面时退化到 favicon.im 的问题；参照 magpie `faviconSites()` 实现，限制最多展开到二级域名 |
+| REQ-22 | P2 | favicon 获取：支持 `apple-touch-icon` | 与 REQ-21/23 同批 | 在 `extractIconCandidates` 中同时匹配 `rel="apple-touch-icon"` 和 `rel="apple-touch-icon-precomposed"`；缺少 `sizes` 属性时按 180px 参与排序 |
+| REQ-23 | P2 | favicon 获取：候选按质量排序 | 与 REQ-21/22 同批 | 排序规则：SVG 优先 → 尺寸最接近 64px（≥64px 取最小，<64px 取最大）→ 无尺寸信息的候选垫底；替换现有按 HTML 顺序取第一个可达的逻辑 |
 
 `OQ-1`～`OQ-8` 的默认结论都是「不做 / 不改」，只有显式推翻才转为 `REQ` 条目，见 RD §4。
 

@@ -4,6 +4,7 @@ import {
   MAX_SAFE_REDIRECTS,
   fetchFollowingSafeRedirects,
   fetchPageHtml,
+  fetchWithTimeout,
 } from '../../worker/lib/pageMetadata'
 import { fetchManifestJson } from '../../worker/lib/webManifest'
 import faviconRoutes from '../../worker/routes/favicon'
@@ -31,6 +32,7 @@ const redirect = (location: string, status = 302) => () => new Response(null, { 
 const html = (body: string) => () => new Response(body, { headers: { 'content-type': 'text/html; charset=utf-8' } })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -89,6 +91,14 @@ describe('fetchFollowingSafeRedirects', () => {
     const { response } = await fetchFollowingSafeRedirects('https://a.example/')
     expect(response.status).toBe(304)
   })
+
+  it('does not issue a request when the signal is already aborted', async () => {
+    const calls = stubRoutes({})
+    const controller = new AbortController()
+    controller.abort()
+    await expect(fetchFollowingSafeRedirects('https://a.example/', { signal: controller.signal })).rejects.toThrow()
+    expect(calls).toEqual([])
+  })
 })
 
 describe('outbound callers use the guarded redirect path', () => {
@@ -100,6 +110,67 @@ describe('outbound callers use the guarded redirect path', () => {
     const page = await fetchPageHtml('https://a.example/')
     expect(page?.finalUrl).toBe('https://www.a.example/home')
     expect(page?.html).toContain('<title>A</title>')
+  })
+
+  it('stops reading an HTML body when the fetch deadline expires after headers', async () => {
+    const calls: Call[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+      calls.push({ url, method: init.method ?? 'GET', redirect: init.redirect })
+      return new Response(new ReadableStream<Uint8Array>({ pull() {} }), {
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      })
+    }))
+
+    await expect(fetchPageHtml('https://a.example/', 10)).resolves.toBeNull()
+    expect(calls).toHaveLength(1)
+  })
+
+  it('fetchPageHtml issues no request when the parent signal is already aborted', async () => {
+    const calls = stubRoutes({})
+    const controller = new AbortController()
+    controller.abort()
+    await expect(fetchPageHtml('https://a.example/', 1000, controller.signal)).resolves.toBeNull()
+    expect(calls).toEqual([])
+  })
+
+  it('fetchWithTimeout aborts an in-flight probe when the parent signal aborts', async () => {
+    const calls: Array<{ url: string; signal?: AbortSignal | null }> = []
+    vi.stubGlobal('fetch', vi.fn((url: string, init: RequestInit = {}) => {
+      calls.push({ url, signal: init.signal })
+      return new Promise((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
+      })
+    }))
+    const controller = new AbortController()
+    const pending = fetchWithTimeout('https://a.example/icon.png', { method: 'HEAD', signal: controller.signal }, 60_000)
+    controller.abort()
+    await expect(pending).rejects.toThrow()
+    expect(calls).toHaveLength(1)
+    expect(calls[0].signal?.aborted).toBe(true)
+  })
+
+  it('fetch-favicon returns the fallback within the overall deadline when candidate probes hang', async () => {
+    vi.useFakeTimers()
+    const calls: string[] = []
+    vi.stubGlobal('fetch', vi.fn((url: string, init: RequestInit = {}) => {
+      calls.push(url)
+      if (url === 'https://a.example/') {
+        return Promise.resolve(new Response(
+          '<head><link rel="icon" href="/slow-one.png"><link rel="icon" href="/slow-two.png"></head>',
+          { headers: { 'content-type': 'text/html' } },
+        ))
+      }
+      return new Promise((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
+      })
+    }))
+    const pending = faviconRoutes.request('https://navs.example.test/fetch-favicon?url=' + encodeURIComponent('https://a.example/'))
+    await vi.advanceTimersByTimeAsync(6000)
+    const response = await pending
+    const body = await response.json() as { data: { icon: string } }
+    expect(body.data.icon).toBe('https://favicon.im/a.example?larger=true')
+    // HEAD times out at 3s and its GET probe starts; the 6s deadline aborts it before the next candidate.
+    expect(calls).toEqual(['https://a.example/', 'https://a.example/slow-one.png', 'https://a.example/slow-one.png'])
   })
 
   it('fetchPageHtml returns null instead of reading an internal redirect target', async () => {

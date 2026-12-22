@@ -11,6 +11,7 @@
   } from '../../lib/adminListState'
   import { getBookmarkFallbackIcon, getBookmarkIconUrl, hasBookmarkImageIcon } from '../../lib/bookmarkIconDisplay'
   import { iconAccessKey, withIconAccessKey } from '../../lib/iconAccessKey'
+  import { configStore } from '../../lib/stores'
   import { truncateUnicodeText } from '../../lib/truncateUnicodeText'
   import CachedBookmarkIcon from '../CachedBookmarkIcon.svelte'
   import './adminListPanels.css'
@@ -34,7 +35,9 @@
   const topBookmarks = $derived(sortedBookmarks.slice(0, 20).filter(b => (b.click_count ?? 0) > 0))
   const zeroVisitBookmarks = $derived(bookmarks.filter(b => (b.click_count ?? 0) === 0))
   const categoryTitleById = $derived(getAdminCategoryPathMap(categories))
-  const hiddenCategoryIds = $derived(getHiddenCategoryIds(categories))
+  // 站点整体不公开时，所有分类（含公开的）都要带授权 key。
+  const siteVisibleToAnonymous = $derived($configStore.data?.public_mode !== false)
+  const hiddenCategoryIds = $derived(getHiddenCategoryIds(categories, siteVisibleToAnonymous))
   const zeroVisitTotalPages = $derived(getAdminListTotalPages(zeroVisitBookmarks.length))
   // 原 `$: zeroVisitPage = clampAdminListPage(zeroVisitPage, zeroVisitTotalPages)`：页数变化或翻页后夹回范围，
   // 与原语句一样先于 DOM 更新执行；只在值变化时写回，写回引起的重跑为空操作。

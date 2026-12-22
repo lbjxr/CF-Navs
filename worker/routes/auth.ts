@@ -8,7 +8,7 @@ import {
   clearCachedSession,
   extractBearerToken,
 } from '../middleware/auth'
-import { clearLoginFailures, getClientIp, loginRateLimit, recordLoginFailure } from '../middleware/rateLimit'
+import { clearLoginFailures, getClientIp, loginRateLimit } from '../middleware/rateLimit'
 import { ensureAdminBootstrap, type AdminCredentials } from '../lib/bootstrap'
 import { hashPassword, verifyPassword } from '../lib/crypto'
 import { fail, ok } from '../lib/response'
@@ -16,7 +16,7 @@ import { createSession } from '../lib/session'
 import { revokeSession } from '../lib/sessionRevocation'
 import { hasSessionBinding } from '../lib/sessionStore'
 import type { HonoEnv } from '../types'
-import { serverError } from '../lib/routeHelpers'
+import { readJson, serverError } from '../lib/routeHelpers'
 
 const ADMIN_PASSWORD_KEY = 'admin_password'
 const MIN_PASSWORD_LENGTH = 8
@@ -41,27 +41,20 @@ authPublicRoutes.post('/login', loginRateLimit, async (c) => {
     return serverError(c, 'admin bootstrap failed', error)
   }
 
-  let body: LoginReq
-  try {
-    body = await c.req.json<LoginReq>()
-  } catch {
-    return c.json(fail(ErrCode.BAD_REQUEST, 'invalid request body'))
-  }
+  const body = await readJson<LoginReq>(c)
+  if (!body) return c.json(fail(ErrCode.BAD_REQUEST, 'invalid request body'))
 
-  const username = body.username?.trim()
+  const username = typeof body.username === 'string' ? body.username.trim() : ''
   const password = body.password
-  if (!username || !password) {
+  if (!username || typeof password !== 'string' || !password) {
     return c.json(fail(ErrCode.BAD_REQUEST, 'username and password are required'))
   }
 
   const ip = getClientIp(c)
   const passwordOk = username === credentials.username && (await verifyPassword(password, credentials.passwordHash))
   if (!passwordOk) {
-    await recordLoginFailure(c.env, ip, c.get('loginRateLimitState'))
     return c.json(fail(ErrCode.UNAUTHORIZED, 'invalid credentials'))
   }
-
-  const loginRateLimitState = c.get('loginRateLimitState')
 
   if (credentials.resetApplied) {
     await clearAllSessions(c.env)
@@ -69,9 +62,7 @@ authPublicRoutes.post('/login', loginRateLimit, async (c) => {
   }
 
   const sessionPromise = createSession(c.env, credentials.username)
-  const loginFailurePromise = loginRateLimitState
-    ? clearLoginFailures(c.env, ip)
-    : Promise.resolve()
+  const loginFailurePromise = clearLoginFailures(c.env, ip)
   const [data] = await Promise.all([sessionPromise, loginFailurePromise])
   return c.json(ok(data))
 })
@@ -110,12 +101,8 @@ authProtectedRoutes.post('/logout', authRequired, async (c) => {
 })
 
 authProtectedRoutes.post('/password', authRequired, async (c) => {
-  let body: ChangePasswordReq
-  try {
-    body = await c.req.json<ChangePasswordReq>()
-  } catch {
-    return c.json(fail(ErrCode.BAD_REQUEST, 'invalid request body'))
-  }
+  const body = await readJson<ChangePasswordReq>(c)
+  if (!body) return c.json(fail(ErrCode.BAD_REQUEST, 'invalid request body'))
 
   if (typeof body.current_password !== 'string' || !body.current_password) {
     return c.json(fail(ErrCode.BAD_REQUEST, 'current password is required'))

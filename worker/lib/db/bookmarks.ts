@@ -1,7 +1,7 @@
 // 书签 CRUD、批量排序、图标数据读取与 icon_blob 写入
 
 import { type Bookmark, type BookmarkEditData, type BookmarkBatchMoveReq, type BookmarkUpsertReq } from '../../../shared/types'
-import { BOOKMARK_AGGREGATE_LIST_SQL, BOOKMARK_LIST_SQL } from './sql'
+import { BOOKMARK_AGGREGATE_LIST_SQL, BOOKMARK_LIST_SQL, PUBLIC_MODE_IS_ENABLED_SQL } from './sql'
 import { withSchemaRetry } from './schema'
 import { decodeVersionedIcon, iconContentRevision } from '../iconRevision'
 import { buildColumnUpdateChunks, runUpdateChunks, sortRowsByIds, type RowUpdateEntry } from './sort'
@@ -74,6 +74,10 @@ export async function getBookmarkIconData(
  *
  * 用递归 CTE 只读目标书签所属的分类祖先链，不为每个 cache hit 拉取全量分类；
  * path/cycle 让坏数据中的循环也按不可见处理，与 worker 的公开数据口径一致。
+ *
+ * 公开模式是同一条语句里的标量子查询：站点只对登录可见时匿名请求一律不可见，
+ * 而每请求一次的权威读不能因此变成两次 D1 往返（首页有上百个图标请求）。
+ * public_mode 缺行或不是 JSON true 时按不可见处理（fail-closed）。
  */
 export async function isBookmarkIconAnonymouslyVisibleById(db: D1Database, id: number): Promise<boolean> {
  return await withSchemaRetry(db, async () => {
@@ -97,6 +101,7 @@ export async function isBookmarkIconAnonymouslyVisibleById(db: D1Database, id: n
       AND EXISTS (SELECT 1 FROM category_chain)
       AND EXISTS (SELECT 1 FROM category_chain WHERE parent_id IS NULL)
       AND NOT EXISTS (SELECT 1 FROM category_chain WHERE is_private = 1 OR cycle = 1)
+      AND ${PUBLIC_MODE_IS_ENABLED_SQL}
       THEN 1 ELSE 0 END AS visible
     FROM bookmarks b
     WHERE b.id = ?
@@ -165,6 +170,7 @@ export async function updateBookmark(
  const openMethod: 1 | 2 | 3 | null =
   req.open_method === 2 ? 2 : req.open_method === 3 ? 3 : req.open_method === 1 ? 1 : null
  const hasDescriptionMode = Object.prototype.hasOwnProperty.call(req, 'description_mode')
+ const hasPrivateFlag = req.is_private !== undefined
  return await withSchemaRetry(db, async () => {
   // 分类变化时在同一条更新中追加到目标末尾；普通编辑保留现有顺序。
   const update = db
@@ -191,7 +197,7 @@ export async function updateBookmark(
              description = ?,
              description_mode = CASE WHEN ? = 0 THEN description_mode ELSE ? END,
              open_method = COALESCE(?, open_method),
-             is_private = ?
+             is_private = CASE WHEN ? = 0 THEN is_private ELSE ? END
          WHERE id = ? AND EXISTS (SELECT 1 FROM categories WHERE id = ?)
          RETURNING id, category_id, title, url, icon, icon_source, icon_background_color, icon_blob, icon_revision, icon_write_epoch, description, description_mode, open_method, is_private, sort, click_count, created_at`,
    )
@@ -213,6 +219,7 @@ export async function updateBookmark(
     hasDescriptionMode ? 1 : 0,
     req.description_mode ?? null,
     openMethod,
+    hasPrivateFlag ? 1 : 0,
     req.is_private ? 1 : 0,
     id,
     req.category_id,
@@ -420,7 +427,8 @@ export async function setIconBlob(
 export async function incrementBookmarkClick(db: D1Database, id: number): Promise<boolean> {
  return await withSchemaRetry(db, async () => {
   const res = await db
-   .prepare("UPDATE bookmarks SET click_count = COALESCE(click_count, 0) + 1 WHERE id = ? AND is_private = 0")
+   .prepare(`UPDATE bookmarks SET click_count = COALESCE(click_count, 0) + 1
+     WHERE id = ? AND is_private = 0 AND ${PUBLIC_MODE_IS_ENABLED_SQL}`)
    .bind(id)
    .run()
   return (res.meta.changes ?? 0) > 0

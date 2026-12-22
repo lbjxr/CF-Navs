@@ -234,9 +234,11 @@ describe('pageMetadata html extraction', () => {
       '<link rel="stylesheet" href="/a.css">',
     ].join('')
 
+    // REQ-22: apple-touch-icon 也纳入候选
+    // REQ-23: apple-touch-icon 无 sizes 时默认 180px，排在 /favicon.ico（尺寸未知）之前
     expect(extractIconCandidates(html, 'https://example.com/page')).toEqual([
-      'https://example.com/favicon.ico',
       'https://cdn.example.com/a.png',
+      'https://example.com/favicon.ico',
     ])
   })
 })
@@ -404,8 +406,10 @@ describe('pageMetadata outbound target filtering', () => {
     expect(parseTargetUrl('http://[0:0:0:0:0:0:0:1]/')).toBeNull()
   })
 
-  it('blocks IPv4-mapped IPv6 loopback', () => {
-    expect(isBlockedFetchHostname('[::ffff:127.0.0.1]')).toBe(true)
+  it('blocks IPv4-mapped IPv6 loopback after URL normalization', () => {
+    const target = 'http://[::ffff:127.0.0.1]/'
+    expect(new URL(target).hostname).toBe('[::ffff:7f00:1]')
+    expect(parseTargetUrl(target)).toBeNull()
     expect(isBlockedFetchHostname('[::ffff:8.8.8.8]')).toBe(false)
   })
 
@@ -439,6 +443,72 @@ describe('pageMetadata outbound target filtering', () => {
     expect(resolveHttpUrl('http://169.254.169.254/latest/meta-data/', 'https://evil.example.com/')).toBeNull()
     expect(resolveHttpUrl('//127.0.0.1/icon.png', 'https://evil.example.com/')).toBeNull()
     expect(resolveHttpUrl('/favicon.ico', 'https://example.com/page')).toBe('https://example.com/favicon.ico')
+  })
+})
+
+describe('extractIconCandidates REQ-22: apple-touch-icon support', () => {
+  it('includes apple-touch-icon candidates', () => {
+    const html = '<link rel="apple-touch-icon" href="/touch-icon.png">'
+    const result = extractIconCandidates(html, 'https://example.com/')
+    expect(result).toContain('https://example.com/touch-icon.png')
+  })
+
+  it('includes apple-touch-icon-precomposed candidates', () => {
+    const html = '<link rel="apple-touch-icon-precomposed" href="/touch-precomposed.png">'
+    const result = extractIconCandidates(html, 'https://example.com/')
+    expect(result).toContain('https://example.com/touch-precomposed.png')
+  })
+
+  it('deduplicates when both apple-touch-icon and icon point to the same url', () => {
+    const html = [
+      '<link rel="icon" href="/icon.png">',
+      '<link rel="apple-touch-icon" href="/icon.png">',
+    ].join('')
+    expect(extractIconCandidates(html, 'https://example.com/')).toHaveLength(1)
+  })
+})
+
+describe('extractIconCandidates REQ-23: quality-based sorting', () => {
+  it('puts SVG before raster icons', () => {
+    const html = [
+      '<link rel="icon" href="/icon.ico">',
+      '<link rel="icon" href="/icon.svg" type="image/svg+xml">',
+    ].join('')
+    const result = extractIconCandidates(html, 'https://example.com/')
+    expect(result[0]).toContain('.svg')
+  })
+
+  it('prefers the size closest to 64px from above', () => {
+    const html = [
+      '<link rel="icon" sizes="16x16" href="/icon-16.png">',
+      '<link rel="icon" sizes="192x192" href="/icon-192.png">',
+      '<link rel="icon" sizes="64x64" href="/icon-64.png">',
+    ].join('')
+    const result = extractIconCandidates(html, 'https://example.com/')
+    expect(result[0]).toContain('icon-64')
+    expect(result[1]).toContain('icon-192')
+    expect(result[2]).toContain('icon-16')
+  })
+
+  it('puts unknown-size candidates after known-size ones', () => {
+    const html = [
+      '<link rel="icon" href="/favicon.ico">',
+      '<link rel="icon" sizes="32x32" href="/icon-32.png">',
+    ].join('')
+    const result = extractIconCandidates(html, 'https://example.com/')
+    expect(result[0]).toContain('icon-32')
+    expect(result[1]).toContain('favicon.ico')
+  })
+
+  it('gives apple-touch-icon without sizes a default size of 180px', () => {
+    const html = [
+      '<link rel="icon" sizes="32x32" href="/icon-32.png">',
+      '<link rel="apple-touch-icon" href="/touch.png">',
+    ].join('')
+    const result = extractIconCandidates(html, 'https://example.com/')
+    // 180px >= 64px, 32px < 64px → touch (180) 排前, icon-32 排后
+    expect(result[0]).toContain('touch.png')
+    expect(result[1]).toContain('icon-32')
   })
 })
 

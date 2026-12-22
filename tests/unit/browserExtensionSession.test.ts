@@ -100,6 +100,22 @@ describe('extension panel session ownership', () => {
     expect(host.local.pendingSyncBookmarks).toHaveLength(1)
   })
 
+  it('rejects remote HTTP login before sending credentials', async () => {
+    const host = createExtensionBackground()
+    const before = host.fetch.mock.calls.length
+
+    const response = await host.send({
+      type: 'login',
+      baseUrl: 'http://navigation.example',
+      username: 'admin',
+      password: 'secret',
+    })
+
+    expect(response).toMatchObject({ ok: false })
+    expect(host.fetch.mock.calls).toHaveLength(before)
+    expect(host.local.token).toBe('synthetic-session')
+  })
+
   it('excludes credentials and arbitrary page data from session drafts', async () => {
     const host = createExtensionBackground()
     await host.send({ type: 'navigate-panel', view: 'popup' })

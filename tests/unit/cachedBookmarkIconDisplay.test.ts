@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { resolveCachedBookmarkIconDisplaySrc } from '../../src/lib/cachedBookmarkIconDisplay'
 
 const baseInput = {
-  syncLocalUrl: '',
   localUrl: '',
   failed: false,
   iconBlob: '',
@@ -13,12 +12,6 @@ const baseInput = {
 
 describe('cached bookmark icon display', () => {
   it('uses local cache before remote icon sources', () => {
-    expect(resolveCachedBookmarkIconDisplaySrc({
-      ...baseInput,
-      syncLocalUrl: 'data:image/png;base64,sync',
-      localUrl: 'blob:local',
-    })).toBe('data:image/png;base64,sync')
-
     expect(resolveCachedBookmarkIconDisplaySrc({
       ...baseInput,
       localUrl: 'blob:local',

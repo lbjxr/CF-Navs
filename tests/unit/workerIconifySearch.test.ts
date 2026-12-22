@@ -7,6 +7,7 @@ import {
   normalizeIconifySearchQuery,
   searchIconifyIcons,
 } from '../../worker/lib/iconifySearch'
+import { iconRoutes } from '../../worker/routes/icon'
 
 describe('worker Iconify search helpers', () => {
   it('normalizes Iconify names, package names, and known API URLs', () => {
@@ -64,6 +65,16 @@ describe('worker Iconify search helpers', () => {
     )
     expect(iconifyUrlFromParams('bad/prefix', 'home')).toBeNull()
     expect(iconifyProxyPath('logos', 'github-icon')).toBe('/api/iconify/logos/github-icon.svg')
+  })
+
+  it('rejects malformed percent-encoding with 400 instead of throwing', async () => {
+    expect(iconifyUrlFromParams('%E0%A4%A', 'home')).toBeNull()
+    expect(iconifyUrlFromParams('mdi', '%E0%A4%A')).toBeNull()
+    expect(() => normalizeIconifySearchQuery('https://api.iconify.design/%E0%A4%A/home.svg')).not.toThrow()
+
+    const response = await iconRoutes.request('https://navs.test/iconify/%E0%A4%A/home.svg')
+
+    expect(response.status).toBe(400)
   })
 
   it('deduplicates search results and prioritizes palette collections', () => {

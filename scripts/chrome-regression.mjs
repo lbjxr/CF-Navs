@@ -1207,6 +1207,10 @@ async function main() {
     await send('Page.navigate', { url: TARGET_URL })
     await waitForNetworkIdle()
     await clearBrowserState()
+    // 新开的 profile 会触发首次访问引导浮层，它会拦截书签卡片的右键事件；预先标记 guide-seen 跳过。
+    await send('Page.addScriptToEvaluateOnNewDocument', {
+      source: "try{localStorage.setItem('cf-navs:guide-seen','1')}catch{}",
+    })
     await login()
     await navigateHome()
 

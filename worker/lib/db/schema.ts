@@ -91,6 +91,19 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = [
       ]
     },
   },
+  {
+    version: 5,
+    name: 'error report rate limits',
+    async statements(db) {
+      return [
+        db.prepare(`CREATE TABLE IF NOT EXISTS error_report_rate_limits (
+  client_key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL DEFAULT 0,
+  reset_at INTEGER NOT NULL
+)`),
+      ]
+    },
+  },
 ]
 
 export const LATEST_SCHEMA_VERSION = SCHEMA_STEPS[SCHEMA_STEPS.length - 1].version
@@ -110,8 +123,9 @@ function isRecoverableSchemaError(error: unknown): boolean {
   return (
     normalized.includes('no such column') ||
     normalized.includes('has no column named') ||
-    // 迁移新增的辅助表（如 click_rate_limits）在旧库上缺失。
-    normalized.includes('no such table: click_rate_limits')
+    // 迁移新增的辅助表（如 click_rate_limits / error_report_rate_limits）在旧库上缺失。
+    normalized.includes('no such table: click_rate_limits') ||
+    normalized.includes('no such table: error_report_rate_limits')
   )
 }
 

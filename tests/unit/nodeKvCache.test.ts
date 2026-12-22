@@ -100,6 +100,18 @@ describe('responseCache（阶段 3）', () => {
     expect(await cache.match(req('/api/config'))).toBeUndefined()
   })
 
+  it('honours s-maxage when max-age is zero', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(9_000_000)
+    const { cache } = createResponseCache({ maxEntries: 10, maxBytes: 1024 * 1024 })
+    await cache.put(req('/api/icon/1'), res('icon', 'public, max-age=0, s-maxage=300, must-revalidate'))
+    expect(await cache.match(req('/api/icon/1'))).toBeDefined()
+    vi.setSystemTime(9_000_000 + 299_000)
+    expect(await cache.match(req('/api/icon/1'))).toBeDefined()
+    vi.setSystemTime(9_000_000 + 301_000)
+    expect(await cache.match(req('/api/icon/1'))).toBeUndefined()
+  })
+
   it('条目数上限触发 LRU 淘汰；命中刷新顺序', async () => {
     const { cache, stats } = createResponseCache({ maxEntries: 2, maxBytes: 1024 * 1024 })
     await cache.put(req('/1'), res('one'))

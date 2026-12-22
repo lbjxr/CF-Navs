@@ -1,11 +1,11 @@
 // 分类 CRUD、层级约束与同级排序
 
 import { type Category, type CategorySortReq, type CategoryUpsertReq } from '../../../shared/types'
-import { CATEGORY_LIST_SQL } from './sql'
+import { CATEGORY_LIST_SQL, PUBLIC_MODE_IS_ENABLED_SQL } from './sql'
 import { sortRowsByIds } from './sort'
 import { ensureSchema } from './schema'
 import { decodeVersionedIcon, iconContentRevision } from '../iconRevision'
-import { Mutation, chunkIds, commitMutation, placeholders, type MutationReceipt } from './mutation'
+import { Mutation, chunkIds, placeholders, type MutationReceipt } from './mutation'
 
 // Mutation consumers immediately replace their local entity. Return its current
 // icon identity with the write, without a second query or a duplicate image body.
@@ -33,6 +33,10 @@ export async function getCategory(db: D1Database, id: number): Promise<Category 
 /**
  * 分类图标匿名可见性闸门。只沿目标分类的祖先链查询，循环、缺失分类和私密祖先
  * 一律不可见；该结果必须在 shared edge cache 命中前得到。
+ *
+ * 公开模式是同一条语句里的标量子查询：站点只对登录可见时匿名请求一律不可见，
+ * 而每请求一次的权威读不能因此变成两次 D1 往返。
+ * public_mode 缺行或不是 JSON true 时按不可见处理（fail-closed）。
  */
 export async function isCategoryIconAnonymouslyVisible(db: D1Database, id: number): Promise<boolean> {
   await ensureSchema(db)
@@ -54,6 +58,7 @@ export async function isCategoryIconAnonymouslyVisible(db: D1Database, id: numbe
         SELECT CASE WHEN EXISTS (SELECT 1 FROM category_chain)
           AND EXISTS (SELECT 1 FROM category_chain WHERE parent_id IS NULL)
           AND NOT EXISTS (SELECT 1 FROM category_chain WHERE is_private = 1 OR cycle = 1)
+          AND ${PUBLIC_MODE_IS_ENABLED_SQL}
           THEN 1 ELSE 0 END AS visible
       `
     )
@@ -91,19 +96,25 @@ export async function createCategory(db: D1Database, req: CategoryUpsertReq, rec
   const inline = req.icon ? decodeVersionedIcon(req.icon) : null
   const revision = inline ? await iconContentRevision(inline) : null
 
+  // 主查询不带聚合：父级守卫不满足时 WHERE 命中 0 行（带 MAX() 的聚合查询恒返回一行，无法靠 WHERE 拦住）。
   const insert = db
     .prepare(
       `INSERT INTO categories (parent_id, title, icon, icon_revision, is_private, sort, created_at)
-       SELECT ?, ?, ?, ?, ?, COALESCE(MAX(sort), -1) + 1, ?
-       FROM categories WHERE parent_id IS ?
+       SELECT ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort), -1) + 1 FROM categories WHERE parent_id IS ?), ?
+       WHERE (? IS NULL OR EXISTS (SELECT 1 FROM categories WHERE id = ? AND parent_id IS NULL))
        RETURNING ${CATEGORY_WRITE_RESULT_FIELDS}`,
     )
-    .bind(parentId, req.title, req.icon ?? null, revision, req.is_private === true ? 1 : 0, now, parentId)
-  // 聚合 INSERT ... SELECT 恒产生一行，版本无条件提升。
-  const [result] = await commitMutation(db, [insert], receipt)
+    .bind(parentId, req.title, req.icon ?? null, revision, req.is_private === true ? 1 : 0, parentId, now, parentId, parentId)
+  const [result] = await new Mutation(db)
+    .add(insert)
+    .bump({
+      sql: '(? IS NULL OR EXISTS (SELECT 1 FROM categories WHERE id = ? AND parent_id IS NULL))',
+      params: [parentId, parentId],
+    })
+    .commit(receipt)
   const category = (result?.results?.[0] as Category | undefined) ?? null
 
-  if (!category) throw new Error('failed to create category')
+  if (!category) throw new CategoryConflictError('parent category must still be a root category')
   return category
 }
 
@@ -136,12 +147,30 @@ export async function updateCategory(
     params.push(req.is_private === true ? 1 : 0)
   }
   if (parentId !== current.parent_id) {
-    fields.push('parent_id = ?', 'sort = (SELECT COALESCE(MAX(sort), -1) + 1 FROM categories WHERE parent_id IS ? AND id <> ?)')
-    params.push(parentId, parentId, id)
+    if (parentId == null) {
+      fields.push('parent_id = NULL', 'sort = (SELECT COALESCE(MAX(sort), -1) + 1 FROM categories WHERE parent_id IS NULL AND id <> ?)')
+      params.push(id)
+    } else {
+      fields.push('parent_id = ?')
+      params.push(parentId)
+      fields.push('sort = (SELECT COALESCE(MAX(sort), -1) + 1 FROM categories WHERE parent_id IS ? AND id <> ?)')
+      params.push(parentId, id)
+    }
   }
-  return await commitCategoryUpdate(db, id, receipt, db
-    .prepare(`UPDATE categories SET ${fields.join(', ')} WHERE id = ? RETURNING ${CATEGORY_WRITE_RESULT_FIELDS}`)
-    .bind(...params, id))
+  let where = 'id = ? AND parent_id IS ?'
+  params.push(id, current.parent_id)
+  if (parentId !== current.parent_id && parentId != null) {
+    where += ' AND NOT EXISTS (SELECT 1 FROM categories WHERE parent_id = ?)'
+    params.push(id)
+    // 目标父级在校验后可能被并发删除或移成二级分类；必须是现存的一级分类才允许写入。
+    where += ' AND EXISTS (SELECT 1 FROM categories WHERE id = ? AND parent_id IS NULL)'
+    params.push(parentId)
+  }
+  const updated = await commitCategoryUpdate(db, id, parentId, receipt, db
+    .prepare(`UPDATE categories SET ${fields.join(', ')} WHERE ${where} RETURNING ${CATEGORY_WRITE_RESULT_FIELDS}`)
+    .bind(...params))
+  if (!updated) throw new CategoryConflictError('category hierarchy changed during update')
+  return updated
 }
 
 // 版本写入放在 UPDATE 之后：改图标会触发 category_icon_publish 写入随机版本，末尾这条
@@ -149,12 +178,16 @@ export async function updateCategory(
 async function commitCategoryUpdate(
   db: D1Database,
   id: number,
+  parentId: number | null,
   receipt: MutationReceipt | undefined,
   update: D1PreparedStatement,
 ): Promise<Category | null> {
   const [result] = await new Mutation(db)
     .add(update)
-    .bump({ sql: 'EXISTS (SELECT 1 FROM categories WHERE id = ?)', params: [id] })
+    .bump({
+      sql: 'EXISTS (SELECT 1 FROM categories WHERE id = ?) AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM categories WHERE id = ? AND parent_id IS NOT NULL))',
+      params: [id, parentId, parentId],
+    })
     .commit(receipt)
   return (result?.results?.[0] as Category | undefined) ?? null
 }

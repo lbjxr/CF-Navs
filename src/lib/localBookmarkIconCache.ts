@@ -234,11 +234,6 @@ export function revokeLocalIconUrl(value: string): void {
   }
 }
 
-export function readCachedBookmarkIconDataUri(cacheKey: string): string | null {
-  void cacheKey
-  return null
-}
-
 export async function readCachedBookmarkIconUrl(cacheKey: string): Promise<string | null> {
   if (!canUseCacheStorage()) return null
 
@@ -275,11 +270,6 @@ export async function deleteCachedBookmarkIcon(cacheKey: string): Promise<void> 
   } catch {
     // Best-effort cleanup.
   }
-}
-
-export async function writeBookmarkIconDataUri(cacheKey: string, dataUri: string): Promise<void> {
-  if (!isDataImage(dataUri)) return
-  await deleteCachedBookmarkIcon(cacheKey)
 }
 
 export async function fetchBookmarkIcon(

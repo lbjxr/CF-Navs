@@ -164,7 +164,7 @@ node --experimental-sqlite dist-server/migrate.mjs d1-export.sql /data/app.db
 **在线备份**（不停机，WAL 安全；在 `docker/` 目录执行）：
 
 ```bash
-docker compose exec cf-navs node --experimental-sqlite dist-server/backup.mjs /data/app.db /data/backups/app-$(date +%F).db
+docker compose exec cf-navs sh -lc 'mkdir -p /data/backups && node --experimental-sqlite dist-server/backup.mjs /data/app.db /data/backups/app-$(date +%F-%H%M%S).db'
 ```
 
 也可以停机后直接拷贝数据卷文件。恢复：停容器 → 把备份文件放回
@@ -191,7 +191,8 @@ KV 库（`kv.db`）包含限流计数和撤销名单，通常无需备份；真�
 - 1C1G 规格参考：容器内存限制 512MB（compose 默认），应用常驻约 100–200MB。
   **不要在 1G 机器上执行镜像构建**（`npm ci` + Vite 构建可能 OOM）：
   用第 1 节方式 A 的预构建镜像，或先给构建机加约 2G swap 再走方式 B。
-- 进程内响应缓存有上限（默认 500 条 / 32MB），重启清空；业务数据与 KV 不受影响。
+- 进程内响应缓存有上限（默认 500 条 / 32MB），重启清空；业务数据与 KV 不受影响。缓存 TTL 遵守共享缓存语义：优先取 `s-maxage`，没有才取 `max-age`，因此 `max-age=0, s-maxage=…` 的图标与聚合响应不会在 Node 运行时被当成立即过期。
+- **优雅停止**：收到 `SIGTERM` / `SIGINT` 后先停止接受新连接，最多等待 10 秒让在途请求跑完，再排空后台任务并关闭 SQLite 与 KV 后退出。升级或 `docker compose down` 时不会因为立即关闭数据库而截断正在处理的请求；超过 10 秒仍未结束的请求会被放弃（`docker stop` 默认只等 10 秒，需要更长等待时用 `docker compose stop --timeout 60`）。
 
 ## 7. 升级
 

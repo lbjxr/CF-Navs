@@ -32,9 +32,6 @@
     deriveBookmarkCardIconUrl,
   } from '../lib/bookmarkCardIconState'
   import { observeIconVisibility } from '../lib/iconVisibility'
-  import {
-    readCachedBookmarkIconDataUri,
-  } from '../lib/localBookmarkIconCache'
 
   type AsyncVoid<T = void> = T | Promise<T>
 
@@ -142,10 +139,6 @@
   })
   const iconText = $derived(iconBaseState.iconText)
   const nextIconStateKey = $derived(iconBaseState.nextIconStateKey + ':' + localImage.active)
-  const localCacheKey = $derived(iconBaseState.localCacheKey)
-  const syncLocalCachedIconUrl = $derived(iconInView && !iconBaseState.hasEmbeddedIcon
-    ? readCachedBookmarkIconDataUri(localCacheKey) ?? ''
-    : '')
   // The identity includes visibility, access keys and trusted-copy activation.
   // Cache mutations run untracked so they cannot reset their own pending work.
   $effect.pre(() => {
@@ -157,7 +150,6 @@
     baseState: iconBaseState,
     cachedIconFailed: imageState.cachedIconFailed,
     fallbackFailed: imageState.fallbackFailed,
-    syncLocalCachedIconUrl,
     localCachedIconUrl: imageState.localCachedIconUrl,
     localCachePending: imageState.localCachePending,
   }))

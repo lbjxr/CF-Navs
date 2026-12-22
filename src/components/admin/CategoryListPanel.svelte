@@ -19,6 +19,7 @@
   } from '../../lib/adminListState'
   import CategoryIcon from '../CategoryIcon.svelte'
   import { iconAccessKey } from '../../lib/iconAccessKey'
+  import { configStore } from '../../lib/stores'
   import { sortableList } from '../../lib/sortableList'
   import './adminListPanels.css'
   import { untrack } from 'svelte'
@@ -74,7 +75,9 @@
   // 以下按原 `$:` 的拓扑顺序声明；写回自身的三条语句（页码夹回、选择剔除、换关键词重置手动收起）
   // 改为 $effect.pre，与原语句一样先于 DOM 更新执行，只在值确实变化时写回。
   const categoryGroups = $derived(buildAdminCategoryGroups(categories))
-  const hiddenCategoryIds = $derived(getHiddenCategoryIds(categories))
+  // 站点整体不公开时，所有分类（含公开的）都要带授权 key。
+  const siteVisibleToAnonymous = $derived($configStore.data?.public_mode !== false)
+  const hiddenCategoryIds = $derived(getHiddenCategoryIds(categories, siteVisibleToAnonymous))
   const filteredGroups = $derived(filterAdminCategoryGroups(categoryGroups, search))
   const totalPages = $derived(getAdminListTotalPages(filteredGroups.length))
   $effect.pre(() => {

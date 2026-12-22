@@ -36,7 +36,6 @@ export type BookmarkCardIconUrlInput = {
   baseState: BookmarkCardIconBaseState
   cachedIconFailed: boolean
   fallbackFailed: boolean
-  syncLocalCachedIconUrl?: string
   localCachedIconUrl?: string
   localCachePending?: boolean
 }
@@ -143,7 +142,6 @@ export function deriveBookmarkCardIconUrl(input: BookmarkCardIconUrlInput): Book
     baseState,
     cachedIconFailed,
     fallbackFailed,
-    syncLocalCachedIconUrl = '',
     localCachedIconUrl = '',
     localCachePending = false,
   } = input
@@ -163,7 +161,6 @@ export function deriveBookmarkCardIconUrl(input: BookmarkCardIconUrlInput): Book
     if (!cachedIconFailed && hasEmbeddedIcon) return cachedIcon
     if (bookmark.icon_source === 'logo_surf' && !rawIcon) return logoSurfIcon(bookmark.title, bookmark.url)
     if (bookmark.icon_source === 'logo_surf' && /^data:image\//i.test(rawIcon)) return rawIcon
-    if (syncLocalCachedIconUrl) return syncLocalCachedIconUrl
     if (localCachedIconUrl) return localCachedIconUrl
     if (localCachePending && shouldWaitForLocalIconCache) return ''
     if ((!rawIcon && !baseState.shouldUseIconProxy) || customTextIcon) return ''
