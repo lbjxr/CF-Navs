@@ -40,6 +40,7 @@
   import { CARD_SIZE_DEFAULTS, CATEGORY_DISPLAY_DEFAULTS } from '../../shared/settings'
   import { buildCategoryTreeOptions } from '../lib/categorySelect'
   import { getPublicCategoryIds } from '../lib/adminListState'
+  import { configStore } from '../lib/stores'
   import { iconAccessKey } from '../lib/iconAccessKey'
   import { getErrorMessage } from '../lib/api'
   import { reorderByIds } from '../lib/reorder'
@@ -186,7 +187,10 @@
   // 登录态下首页会渲染私密书签，其图标必须带授权 key 才拿得到真实图片（Issue #28）。
   // 用「对匿名可见的分类集合」判定：不在其中的分类（私密树，或已被删除）都需要授权 key；
   // 公开分类下的公开书签留空以保留共享缓存。
-  const publicCategoryIds = $derived(getPublicCategoryIds(sortedCategories))
+  // 站点整体不公开时（public_mode=false），服务端对匿名请求一律返回无身份兜底，
+  // 因此所有对象都要带授权 key——包括公开对象，否则管理员自己看到的也是兜底图。
+  const siteVisibleToAnonymous = $derived($configStore.data?.public_mode !== false)
+  const publicCategoryIds = $derived(getPublicCategoryIds(sortedCategories, siteVisibleToAnonymous))
   const visibleIconAccessKey = $derived(isAuthenticated ? $iconAccessKey : '')
   const mostVisitedBookmarks = $derived(hasSearchQuery
     ? []

@@ -138,7 +138,7 @@ describe('BookmarkCardCompact / BookmarkCardInfo：链接与回调', () => {
     expect(link.getAttribute('target')).toBeNull()
     expect(screen.getByText('编译器框架')).toBeTruthy()
     expect(screen.getByText('工具')).toBeTruthy()
-    expect(link.getAttribute('data-tooltip')).toBe('')
+    expect(link.getAttribute('data-tooltip')).toBe('编译器框架')
 
     await fireEvent.error(container.querySelector('img') as HTMLImageElement)
     expect(onIconError).toHaveBeenCalledTimes(1)

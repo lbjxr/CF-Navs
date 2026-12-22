@@ -10,7 +10,7 @@
     normalizeSearchQuery,
   } from '../lib/homeData'
   import { setPageScrollLocked } from '../lib/pageScrollLock'
-  import { isAuthenticated } from '../lib/stores'
+  import { configStore, isAuthenticated } from '../lib/stores'
   import { recordBookmarkClick } from '../lib/dataService'
   import SpotlightBookmarkIcon from './SpotlightBookmarkIcon.svelte'
   import BookmarkQuickAddButton from './BookmarkQuickAddButton.svelte'
@@ -65,7 +65,9 @@
     : null)
   // 登录态下结果里可能含私密书签；只有需要授权的行才带 key（Issue #28）。
   // 与首页一致按登录态门控：登出后即使 store 里还有残留 key 也不下发。
-  const publicCategoryIds = $derived(getPublicCategoryIds(categories))
+  // 站点整体不公开时所有对象都要带授权 key（服务端对匿名请求返回无身份兜底）。
+  const siteVisibleToAnonymous = $derived($configStore.data?.public_mode !== false)
+  const publicCategoryIds = $derived(getPublicCategoryIds(categories, siteVisibleToAnonymous))
   const visibleIconAccessKey = $derived($isAuthenticated ? $iconAccessKey : '')
   // 结果变化后把高亮夹回有效范围，避免 aria-activedescendant 指向已消失项。
   $effect.pre(() => {

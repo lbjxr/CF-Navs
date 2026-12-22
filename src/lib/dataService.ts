@@ -136,9 +136,13 @@ function reconcileLocalIcons(metadata: IconEpochSource, data: IconObjects | null
 }
 
 function applyConfigFromPublicData(data: PublicData): void {
+  // 公开数据包里没有 public_mode（它只对匿名可读），因此这里不能覆盖已知的配置：
+  // 登录用户已经由 applyConfigFromSettings 写入了真实值，误写成 true 会让前端
+  // 以为站点仍然公开，从而在私有站点上不给公开对象发授权 key。
+  const current = get(configStore).data
   configStore.setData({
     site_title: data.settings.site_title,
-    public_mode: true,
+    public_mode: current?.public_mode ?? true,
   })
 }
 

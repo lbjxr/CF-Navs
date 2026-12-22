@@ -165,17 +165,36 @@ function collectCategoryVisibility(categories: CategoryPrivacyLike[]): { visible
   return { visible, hidden }
 }
 
-/** 后台列表用：对匿名访客隐藏的分类 id。 */
-export function getHiddenCategoryIds(categories: CategoryPrivacyLike[]): Set<number> {
+/**
+ * 后台列表用：对匿名访客隐藏的分类 id。
+ *
+ * 站点整体不公开（public_mode=false）时全部分类都要带授权 key：服务端此时对匿名
+ * 请求一律返回无身份兜底，管理员若拿不到真实图标，前后台会看到一片兜底图。
+ */
+export function getHiddenCategoryIds(categories: CategoryPrivacyLike[], siteVisibleToAnonymous = true): Set<number> {
+  if (!siteVisibleToAnonymous) {
+    return new Set(categories.map((category) => Number(category.id)))
+  }
   return collectCategoryVisibility(categories).hidden
 }
 
-/** 首页/Spotlight 用：对匿名访客可见的分类 id。 */
-export function getPublicCategoryIds(categories: CategoryPrivacyLike[]): Set<number> {
+/**
+ * 首页/Spotlight 用：对匿名访客可见的分类 id。
+ *
+ * 站点整体不公开时返回空集：没有任何对象对匿名访客可见，调用方据此一律带上授权 key。
+ */
+export function getPublicCategoryIds(categories: CategoryPrivacyLike[], siteVisibleToAnonymous = true): Set<number> {
+  if (!siteVisibleToAnonymous) return new Set()
   return collectCategoryVisibility(categories).visible
 }
 
-/** 书签自身私密，或所属分类对匿名访客不可见时，图标必须使用授权 key。 */
+/**
+ * 书签自身私密，或所属分类对匿名访客不可见时，图标必须使用授权 key。
+ *
+ * 站点整体不公开（public_mode=false）时同样需要 key：服务端此时对匿名请求一律
+ * 返回无身份兜底，前端若只按「对象是否可见」判定，公开对象的图标就会在管理员
+ * 自己的页面上退化成兜底图。两处口径必须一致。
+ */
 export function isBookmarkIconAccessRequired(
   bookmark: { is_private?: boolean | number },
   categoryVisibleToAnonymous: boolean,

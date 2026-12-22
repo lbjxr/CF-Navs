@@ -132,4 +132,17 @@ describe('public category visibility', () => {
     expect(isBookmarkIconAccessRequired({ is_private: 0 }, publicIds.has(999))).toBe(true)
     expect(isBookmarkIconAccessRequired({ is_private: 0 }, publicIds.has(1))).toBe(false)
   })
+
+  it('requires an icon key for every object while the site itself is not public', () => {
+    // 站点公开模式关闭时，服务端对匿名请求一律返回无身份兜底（公开对象也一样）。
+    // 前端若仍按「对象是否公开」判定，管理员自己的首页/侧栏/搜索/后台就全是兜底图。
+    const tree = [category(1, null), category(2, null, true)]
+    const publicIds = getFrontendPublicCategoryIds(tree, false)
+    const hiddenIds = getHiddenCategoryIds(tree, false)
+
+    expect([...publicIds]).toEqual([])
+    expect([...hiddenIds].sort()).toEqual([1, 2])
+    // 公开分类下的公开书签同样需要 key。
+    expect(isBookmarkIconAccessRequired({ is_private: 0 }, publicIds.has(1))).toBe(true)
+  })
 })
