@@ -15,6 +15,7 @@ const CREATE_RATE_LIMIT_TABLE_SQL = `
 
 export async function ensureInstallRateLimitTable(db: D1Database): Promise<void> {
   await db.prepare(CREATE_RATE_LIMIT_TABLE_SQL).run()
+  await db.prepare('CREATE INDEX IF NOT EXISTS idx_install_rate_limits_reset ON install_rate_limits(reset_at)').run()
 }
 
 export async function readInstallFailures(db: D1Database, clientKey: string): Promise<LoginRateLimitState | null> {
@@ -27,6 +28,7 @@ export async function readInstallFailures(db: D1Database, clientKey: string): Pr
 // 记录一次失败尝试并返回是否已超限。窗口过期则重置计数。
 export async function consumeInstallAttempt(db: D1Database, clientKey: string): Promise<boolean> {
   const now = Date.now()
+  await db.prepare('DELETE FROM install_rate_limits WHERE reset_at <= ?').bind(now).run()
   const result = await db
     .prepare(`
       INSERT INTO install_rate_limits (client_key, count, reset_at)

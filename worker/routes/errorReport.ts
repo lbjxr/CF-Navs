@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { ErrCode } from '../../shared/types'
 import { consumeErrorReportQuota } from '../lib/errorReportRateLimit'
-import { exceedsErrorReportBodyLimit, MAX_ERROR_REPORT_BODY_BYTES, normalizeErrorReportPayload } from '../lib/errorReportValidation'
+import { exceedsErrorReportBodyLimit, MAX_ERROR_REPORT_BODY_BYTES, normalizeErrorReportPayload, sanitizeLogField } from '../lib/errorReportValidation'
 import { fail, ok } from '../lib/response'
 import { readBoundedBody } from '../lib/boundedBody'
 import { ensureSchema } from '../lib/db/schema'
@@ -45,7 +45,7 @@ app.post('/error-report', async (c) => {
     console.error(
       '[ERROR-REPORT] ' + new Date(entry.timestamp).toISOString() +
       ' [' + entry.category.toUpperCase() + '] ' + entry.message +
-      ' | IP: ' + ip + ' | UA: ' + ua.slice(0, 120) +
+      ' | IP: ' + sanitizeLogField(ip) + ' | UA: ' + sanitizeLogField(ua).slice(0, 120) +
       (entry.url ? ' | url=' + entry.url : '') +
       (entry.line != null ? ' | L' + entry.line : ''),
     )

@@ -12,6 +12,17 @@ describe('error report validation', () => {
     expect('stack' in entry).toBe(false)
   })
 
+  it('strips controls and Unicode line separators before bounding log fields', () => {
+    const [entry] = normalizeErrorReportPayload({
+      message: 'bad\r\n\t\u001b[31m\u007f\u0085\u2028\u2029\u202eerror',
+      category: 'net\r\nwork', url: 'https://example.test/\r\n\u0000path',
+    })
+    expect(entry.message).toBe('bad[31merror')
+    expect(entry.category).toBe('network')
+    expect(entry.url).toBe('https://example.test/path')
+    expect(normalizeErrorReportPayload({ message: '\r\n\u0000\t' })).toEqual([])
+  })
+
   it('drops invalid entries and caps batch size', () => {
     const errors = Array.from({ length: MAX_ERROR_REPORT_ENTRIES + 5 }, (_, index) => index === 0 ? { nope: true } : { message: `error-${index}` })
     expect(normalizeErrorReportPayload({ errors })).toHaveLength(MAX_ERROR_REPORT_ENTRIES - 1)

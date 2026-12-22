@@ -122,7 +122,7 @@ CF-Navs 需要以下 Cloudflare 资源：
 | 资源 | 绑定名 | 用途 |
 |---|---|---|
 | D1 Database | `DB` | 保存设置、分类和书签 |
-| KV Namespace | `SESSION` | 登录限流、点击限流和会话撤销名单 |
+| KV Namespace | `SESSION` | 兼容读取旧会话撤销记录及安装检查；当前限流与撤销记录保存在 D1 |
 | Secret | `SETUP_TOKEN` | 手动配置，授权首次安装 |
 
 ### 方式一：Cloudflare 控制台部署（推荐）
@@ -288,7 +288,7 @@ CF-Navs/
 | 名称 | 类型 | 必需 | 说明 |
 |---|---|---|---|
 | `DB` | D1 binding | 是 | 数据库绑定 |
-| `SESSION` | KV binding | 是 | 会话撤销名单存储；登录与点击限流保存在 D1 |
+| `SESSION` | KV binding | 是 | 旧撤销记录兼容读取与安装检查；当前限流和会话撤销记录保存在 D1 |
 | `SETUP_TOKEN` | Secret | 首次安装 | 授权 `/install`，安装成功后建议删除或轮换 |
 | `SESSION_TTL` | Variable | 否 | 会话有效期，`wrangler.toml` 默认 `2592000` 秒（30 天）；未设置时 Worker 回退为 7 天 |
 | `INIT_ADMIN_USER` | Variable | 否 | 仅用于旧数据库升级或凭据恢复 |

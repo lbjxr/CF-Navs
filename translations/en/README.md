@@ -120,7 +120,7 @@ CF-Navs requires the following Cloudflare resources:
 | Resource | Binding Name | Purpose |
 |---|---|---|
 | D1 Database | `DB` | Stores settings, categories, and bookmarks |
-| KV Namespace | `SESSION` | Login rate limiting, click rate limiting, and session revocation list |
+| KV Namespace | `SESSION` | Legacy revocation reads and installation checks; current rate limits and revocations use D1 |
 | Secret | `SETUP_TOKEN` | Manually configured to authorize the initial installation |
 
 ### Method 1: Cloudflare Console Deployment (Recommended)
@@ -285,7 +285,7 @@ The architecture, API, and performance contracts can be found in the [project do
 | Name | Type | Required | Description |
 |---|---|---|---|
 | `DB` | D1 binding | Yes | Database binding |
-| `SESSION` | KV binding | Yes | Stores login/click rate limits and session revocation lists |
+| `SESSION` | KV binding | Yes | Legacy revocation reads and installation checks; current rate limits and revocations use D1 |
 | `SETUP_TOKEN` | Secret | First-time installation | Authorizes `/install`; it is recommended to delete or rotate it after a successful installation |
 | `SESSION_TTL` | Variable | No | Session validity period. The default in `wrangler.toml` is `2592000` seconds (30 days); if not set, the Worker will fall back to 7 days |
 | `INIT_ADMIN_USER` | Variable | No | Used only for upgrading old databases or recovering credentials |

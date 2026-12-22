@@ -41,13 +41,13 @@
 
 ## 鉴权规则
 
-- `authRequired`：读取 Bearer token，用 `settings.jwt_secret` 校验 HS256 签名和 `exp`，再查 KV 撤销名单。签名、过期或撤销不通过返回 401；KV 读取故障可能由全局错误处理返回服务端错误。**缺少 `SESSION` 绑定时不再跳过撤销检查，而是直接拒绝会话**（见下方口径）。
+- `authRequired`：读取 Bearer token，用 `settings.jwt_secret` 校验 HS256 签名和 `exp`，再查 D1 撤销表；仅缓存正向验证结果最多 15 秒（从本次验证开始计时，缓存命中不续期；同一实例同一会话并发缓存未命中可能分别查询，非后台定时轮询）。签名、过期或撤销不通过返回 401；撤销查询失败按错误处理，不会放行未缓存会话。为兼容升级前的撤销记录，还会检查 KV 旧格式墓碑。
 - **路由鉴权按构造保证**：`worker/index.ts` 把 API 拆成公开子应用 `publicApi`（唯一的公开清单，见下方「公开接口」「安装接口」与 `/login`、`/recover`、图标代理）和受保护子应用 `protectedApi`（`use('*', authRequired)`，在全部公开处理器之后挂载）。新增接口默认受保护；未登录访问未知的 `/api/*` 路径或公开路径的未定义方法时返回 401 / `code=1001`（此前为 `code=1003` not found），登录后仍返回 not found。`tests/unit/routeAuth.test.ts` 枚举受保护子应用的全部路由断言无 token / 伪造 token 均为 401，并对公开路由清单做快照。
 - 会话是无状态 JWT，payload 为 `{ username, exp, jti }`。`jti` 保证同一毫秒内的两次登录也会签出不同 token，否则「退出这台设备」会连带撤销另一台。
-- `POST /api/logout` 把当前 token 的 SHA-256 摘要写入 KV `revoked:<sha256>`，TTL 为 `max(60 秒, token 剩余寿命)`，以满足 KV `expirationTtl` 的下限。用摘要而不是 token 本身做 key，避免 KV 被 dump 时泄露仍在有效期内的 token。其它 isolate 上最多 15 秒后才感知到撤销，这是内存缓存换来的固定窗口。撤销名单是「退出登录」的**全部实质**，写不进去就等于没退，因此该接口用 `LogoutResp` 把结果显式告知调用方，不再一律返回纯成功——三种结果见「认证接口」小节。
+- `POST /api/logout` 把当前 token 的 SHA-256 摘要写入 D1 `session_revocations`，记录 token 的 `expires_at` 并按过期时间清理。用摘要而不是 token 本身做主键，避免数据库备份泄露仍有效的 bearer token。每个 isolate 正向认证缓存最多 15 秒；缓存到期后直接读 D1 主库，因此另一个 isolate 已处理的 logout 最迟在其正向缓存过期后被观察到（不包含已开始的请求）。旧 KV 墓碑仅为升级兼容保留，KV 自身最终一致，不能作为新的撤销一致性保障。写不进去就等于没退，因此 `LogoutResp` 显式报告写入结果。
 - 修改密码和凭据重置走 `rotateJwtSecret`，一次性作废全部会话；新密码哈希与新的 JWT 签名密钥写在**同一条** settings upsert 里（`POST /api/password`、`POST /api/recover`），不会出现「密码已改、旧 token 仍有效」的中间态。
-- KV `SESSION` 绑定当前只用于会话撤销名单（`revoked:*`），不再存储会话本身；登录失败限流与点击计数限流都存于 D1 表（分别为 `install_rate_limits` 与 `click_rate_limits`）。
-- **登录失败限流**使用 D1 的 `install_rate_limits` 表和原子 upsert；每个来源 IP 10 分钟最多 5 次失败，多个并发请求不会覆盖彼此的计数。登录成功后清除该 IP 的失败记录。
+- D1 `session_revocations` 保存新的会话撤销记录；KV `SESSION` 仅用于升级兼容检查此前的 `revoked:*` 墓碑及安装流程所需的绑定检查。登录失败、点击计数和错误上报限流均使用 D1。
+- **登录失败限流**使用 D1 的 `install_rate_limits` 表和原子 upsert；每个来源 IP 10 分钟最多 5 次失败，多个并发请求不会覆盖彼此的计数；计数前按 `reset_at` 索引清理所有过期行。登录正文限制 4 KiB、密码最多 256 个字符，超限不进入 PBKDF2。登录成功后清除该 IP 的失败记录。
 - **缺 `SESSION` 绑定时的行为按「正确性是否依赖它」分两类**（判定统一在 `worker/lib/sessionStore.ts` 的 `hasSessionBinding`，要求 `get`/`put`/`delete` 三个方法都存在）：
   - **鉴权与登录 fail-closed**：`validateSession` 拒绝会话（受保护端点因此 401 / `code=1001`），`POST /api/login` 返回 `code=1500` + `required SESSION binding is unavailable`。撤销名单不可用时不能静默放行——那等于「撤销名单不存在」而调用方无从得知。缺绑定是确定性的配置错误，`/install` 本来就以 `bindings_missing` 拒绝安装。
   - `POST /api/public/bookmarks/:id/click` 不依赖 `SESSION` 绑定：其限流存于 D1，限流语句失败时仍按 best-effort 跳过限流**继续计数**（限流失效只是计数偏高，拒绝匿名点击会让公开首页的正常功能坏掉）。
@@ -58,7 +58,7 @@
   - 未带 `v` 的旧客户端请求继续可用：使用无版本键（写操作失效的就是这一个），未命中时同时写入无版本键与版本键。跨 colo 场景下无版本键最多滞后一个 edge TTL（120 秒）；响应自带 `version`，前端下一次版本确认即自愈。
   - 缓存未命中且未带版本时，先复用 `/api/config` edge cache，仍未命中才读取轻量 `site_title/public_mode`；公开模式关闭时匿名请求返回 `code=1005`，该轻量 1005 响应短时写入本次请求的缓存键（过期 `v` 不写）。
   - 带 Bearer 的请求从不读写共享缓存：先校验会话，无效返回 401，有效则返回包含私密书签的数据（`no-store`）。
-- `/api/data/version`：用一次 `settings` 查询读取 `site_title`、`public_mode`、内部 `data_version`、图标数据集代次 `dataset_epoch` 与全局图标标志位 `icon_epoch`。带 Bearer 时始终校验会话（包括公开模式）；无效会话返回 401，不能退回匿名成功。私有站点的匿名访问仍返回 `code=1005`。单次版本元数据查询是热路径契约；既有会话验证的 D1/KV 成本单独计量。
+- `/api/data/version`：用一次 `settings` 查询读取 `site_title`、`public_mode`、内部 `data_version`、图标数据集代次 `dataset_epoch` 与全局图标标志位 `icon_epoch`。带 Bearer 时始终校验会话（包括公开模式）；正向缓存有效期内无需撤销查询，缓存过期后再访问 D1 撤销表；无效会话返回 401，不能退回匿名成功。私有站点的匿名访问仍返回 `code=1005`。单次版本元数据查询是热路径契约；既有会话验证的 D1/KV 成本单独计量。
 
 ## 公开接口
 
@@ -73,7 +73,7 @@
 
 `/api/config` 使用短 TTL Cloudflare edge cache，设置保存或数据导入后会主动失效，主要作为兼容和兜底轻量配置接口。注意：与 `/api/public/data` 不同，匿名请求若携带 `Cache-Control: no-cache` / `max-age=0`，`/api/config` 仍会绕过 edge cache 直接读取 D1（仅 2 行轻量设置）。前端普通启动路径优先使用本地快照加 `/api/data/version` 做远端确认；本地无可用快照或版本变化时，才请求 `/api/public/data` 或 `/api/admin/data` 派生站点配置。公开模式关闭时，匿名 `/api/public/data` 的 1005 响应会在 `data` 中携带 `{ site_title, public_mode: false }`，登录页无需再额外请求 `/api/config`。该 1005 响应使用浏览器 `max-age=0` 和短 edge TTL，避免本地浏览器缓存卡住公开模式切换，同时减少私有站点匿名访问对 D1 的重复读取。`/api/public/data` 只查询并返回首页渲染需要的公开设置、分类和书签字段，书签公开字段携带用于轻量判断图标缓存的 `icon_cached`，`icon_blob` 恒为 `null`，但不包含 `admin_username`、`admin_password` 等内部字段，也不包含分类/书签的 `created_at`。**注意 `custom_css` 与 `custom_js` 属于公开设置**（见 `shared/settings.ts` 的 `PUBLIC_SETTINGS_KEYS`）：它们会随公开数据下发给每个匿名访客并在其浏览器中生效，这是「自定义 CSS/JS」这个功能的预期行为；匿名公开访问会先查短 TTL edge cache，命中时直接返回而不读取 D1。前端匿名拉取完整聚合数据时，若刚通过 `/api/data/version` 确认了远端版本，就请求 `/api/public/data?v=<version>`（冷启动没有本地快照时不为此额外请求版本，直接请求无版本地址），只保留 fetch `cache: "no-store"`、不再发送 no-cache 请求头；带登录态请求始终绕过匿名缓存。缓存未命中时，服务端先复用或预热 `/api/config` 的轻量 edge cache 来判断是否公开，公开时再通过一次 D1 batch 聚合读取公开 settings、分类和书签；该 batch 同时读取 `site_title/public_mode`、数据版本和图标数据集代次，避免把先前配置与新数据版本拼接成不一致的权限快照。
 
-`/api/error-report` 接收前端运行时错误上报，payload 为 `{ errors: ErrorReportEntry[] }` 或单个 `ErrorReportEntry`。该接口不要求登录，但限制请求体为 16 KB、单批最多 10 条，并对消息、分类、URL 和行列字段做类型与长度归一化；有效请求通过 D1 原子计数按来源 IP 限制为每分钟 12 次，已封禁来源可由当前 Worker isolate 内存快速拒绝。超大请求返回 HTTP 413，高频请求返回 HTTP 429，无效 JSON 或无有效条目返回 HTTP 400。Worker 只把有限字段写入 `console.error`，响应中的 `received` 表示实际接收条数；前端会对同一错误做 60 秒去重，且上报失败不得影响页面主流程。限流计数表 `error_report_rate_limits` 由 `schema.sql` 安装时创建，旧库由版本化迁移第 5 步补建；该接口在计数前先跑一次 `ensureSchema`，因此升级后的实例不会因为「no such table」让每次上报都失败。
+`/api/error-report` 接收前端运行时错误上报，payload 为 `{ errors: ErrorReportEntry[] }` 或单个 `ErrorReportEntry`。该接口不要求登录，但限制请求体为 16 KB、单批最多 10 条，并对消息、分类、URL 和行列字段做类型与长度归一化；进入日志的字符串字段会移除 C0/C1 控制字符及 Unicode 行分隔符，避免伪造多行日志。有效请求通过 D1 原子计数按来源 IP 限制为每分钟 12 次，已封禁来源可由当前 Worker isolate 内存快速拒绝。超大请求返回 HTTP 413，高频请求返回 HTTP 429，无效 JSON 或无有效条目返回 HTTP 400。Worker 只把有限字段写入 `console.error`，响应中的 `received` 表示实际接收条数；前端会对同一错误做 60 秒去重，且上报失败不得影响页面主流程。限流计数表 `error_report_rate_limits` 由 `schema.sql` 安装时创建，旧库由版本化迁移第 5 步补建，并由第 6 步添加 `reset_at` 索引；限流时按该索引清理过期行。该接口在计数前先跑一次 `ensureSchema`，因此升级后的实例不会因为「no such table」让每次上报都失败。
 
 `POST /api/public/bookmarks/:id/click` 由首页在打开书签时调用，成功后将对应 `click_count` 加一。每个 IP 与书签 ID 组合在 10 分钟内最多计数 3 次，超过后仍返回成功但不重复增加计数；书签不存在、为私密书签，**或站点公开模式关闭**时返回 HTTP 404（公开模式关闭时用与「书签不存在」相同的响应体，不泄露对象是否存在）。公开模式是同一条语句里的标量子查询（`settings.public_mode`），与计数写入一起判定，因此这个接口不额外多读一次 settings。点击计数不会提升 `data_version`，后台访问分析打开时会强制刷新后台聚合数据。限流计数存于 D1 表 `click_rate_limits`（`schema.sql` 安装时创建，旧库由版本化迁移第 3 步补建，缺表时经 schema 重试自动迁移），与计数更新放在**同一个 D1 batch**：只为存在且公开的书签建计数行；计数在上限 +1 处饱和，超限后的重复点击不再产生写入；过期行在每次 batch 开头按 `reset_at` 索引清理。限流 batch 因其它原因失败时退回为不限流的单条计数。
 
@@ -99,16 +99,16 @@
 全新部署通过 `/install` 初始化管理员：`POST /api/install` 使用 `SETUP_TOKEN` 授权，并将管理员密码通过 WebCrypto PBKDF2 哈希后以 `salt:hash` 形式存入 `settings.admin_password`。`INIT_ADMIN_USER`、`INIT_ADMIN_PASSWORD` 和初始化凭据标记仅用于已有旧数据库的升级或凭据恢复：修改兼容变量后，下一次登录会同步更新 D1 中的管理员凭据；后台账号安全修改后的密码不会被未变化的初始化变量覆盖。旧数据库可通过新的 `RESET_ADMIN_CREDENTIALS` 标记执行一次强制重置。
 
 `POST /api/recover` 仅用于**已安装实例**，不要求 Bearer token；请求头 `X-Setup-Token` 通过与 `/install` 相同的常量时间比较验证部署者身份，同源校验和 `install_rate_limits` 表的 `recover:<ip>` 独立命名空间限流仍生效。请求体为 `{ password }`，只重置密码、不修改 `admin_username`；密码长度须为 8–12 位且至少包含小写、大写、数字、符号四类中的两类。成功只更新 `settings.admin_password`，保留 `admin_bootstrap_password` 的 `INIT_ADMIN_*` 快照，然后轮换 JWT secret、作废全部旧会话并返回 `LoginResp`。未安装返回 `code=1002` 的 `not installed`；错误/未配置令牌返回真实 HTTP 401；跨域返回真实 HTTP 403；限流和密码校验错误遵循 HTTP 200 + `code` 包络。令牌不落库，忘记原值时可在 Cloudflare 生产环境变量和密钥中新增/轮换 `SETUP_TOKEN` 后重新部署。
-`LoginResp` 包含 `token`、`expires_at` 和 `username`，前端登录成功后直接使用返回的 `username` 更新登录态并停留/返回前台首页，不再额外请求 `/api/me` 或立即预加载后台分包。登录接口会在 bootstrap 初始化时用一次 settings 查询同时读取管理员账号和密码，并复用该结果进行密码校验，避免重复读取账号/密码设置。`username` / `password` 必须是字符串：非字符串字段按参数错误处理，返回 `code=1002`（不是账号密码错误，也不是服务端错误）。已有登录态刷新页面时会先恢复本地 session 和可能存在的 `AdminData` 快照，再请求 `/api/data/version` 确认远端版本；版本变化时才请求 `/api/admin/data`。只有显式刷新用户信息时才需要 `/api/me`。
-`POST /api/logout` 会尝试把当前 token 写入 KV 撤销名单，TTL 为 `max(60 秒, token 剩余寿命)`，并返回 `LogoutResp` 说明撤销是否真的落库。三种结果都是 HTTP 200 + `code=0`（退出登录不能失败：前端必须清掉本地登录态，返回错误反而会把用户留在登录态里）：
+`LoginResp` 包含 `token`、`expires_at` 和 `username`，前端登录成功后直接使用返回的 `username` 更新登录态并停留/返回前台首页，不再额外请求 `/api/me` 或立即预加载后台分包。登录接口会在 bootstrap 初始化时用一次 settings 查询同时读取管理员账号和密码，并复用该结果进行密码校验，避免重复读取账号/密码设置。`username` / `password` 必须是字符串：非字符串字段按参数错误处理，返回 `code=1002`（不是账号密码错误，也不是服务端错误）；登录正文最大 4 KiB，密码最多 256 个字符，超限在 PBKDF2 前拒绝。已有登录态刷新页面时会先恢复本地 session 和可能存在的 `AdminData` 快照，再请求 `/api/data/version` 确认远端版本；版本变化时才请求 `/api/admin/data`。只有显式刷新用户信息时才需要 `/api/me`。
+`POST /api/logout` 会尝试把当前 token 摘要与过期时间写入 D1 撤销表，并返回 `LogoutResp` 说明撤销是否真的落库。三种结果都是 HTTP 200 + `code=0`（退出登录不能失败：前端必须清掉本地登录态，返回错误反而会把用户留在登录态里）：
 
 | `data` | 含义 | token 的实际状态 |
 | --- | --- | --- |
-| `{ revoked: true }` | 撤销名单已写入 | 同一 isolate 立即失效；其它 isolate 最多 15 秒后失效 |
-| `{ revoked: false, reason: 'store_unavailable' }` | `SESSION` 绑定存在但 KV 写入抛错 | **仍然有效到 `exp`**（部署默认 30 天） |
-| `{ revoked: false, reason: 'store_unconfigured' }` | 请求进来时没有 `SESSION` 绑定，撤销被整体跳过 | **仍然有效到 `exp`** |
+| `{ revoked: true }` | D1 撤销记录已写入 | 登出 isolate 立即清除本地缓存；其它 isolate 在既有正向缓存到期后（最多 15 秒）重新查 D1 并拒绝 |
+| `{ revoked: false, reason: 'store_unavailable' }` | D1 撤销写入失败 | **仍然有效到 `exp`**（部署默认 30 天） |
+| `{ revoked: false, reason: 'store_unconfigured' }` | 请求进来时缺少 D1 或兼容检查所需的 `SESSION` 绑定，撤销被整体跳过 | **仍然有效到 `exp`** |
 
-后两种情况下前端照常清除本地登录态，但会额外提示「服务端未能作废旧的登录令牌」并给出可执行的补救动作——改密码走 `rotateJwtSecret`，一次性作废全部会话。这两种结果的**后果相同、原因不同**，因此用 `reason` 区分而不是合并成一个布尔值：`store_unconfigured` 是部署配置问题（照 `TROUBLESHOOTING.md` 补绑定），`store_unavailable` 是运行时故障（重试即可）。后续请求若 KV 读取也失败，鉴权可能返回错误。
+后两种情况下前端照常清除本地登录态，但会额外提示「服务端未能作废旧的登录令牌」并给出可执行的补救动作——改密码走 `rotateJwtSecret`，一次性作废全部会话。这两种结果的**后果相同、原因不同**，因此用 `reason` 区分而不是合并成一个布尔值：`store_unconfigured` 是部署配置问题（照 `TROUBLESHOOTING.md` 补绑定），`store_unavailable` 是运行时故障（重试即可）。新的撤销记录只写 D1；旧 KV 墓碑读取失败则鉴权报错，不会把未缓存会话当作未撤销。
 
 `store_unconfigured` 的可达窗口在 PROB-31 之后**进一步收窄到「令牌签发后绑定被移除，且 `validateSession` 的 isolate 内存缓存仍命中」的 ≤15 秒内**。原因：`loginRateLimit` 缺绑定时直接返回 `code=1500`，一开始就没有绑定的部署拿不到 token（`/install` 也会先以 `bindings_missing` 拒绝安装）；而缓存过期后 `authRequired` 会直接 401，不会再走到 logout 的这个分支。两条都已实测确认。
 
@@ -221,7 +221,7 @@ Chrome/Edge 扩展通过 `OPTIONS /api/categories` 预检后读取此列表；CO
 **私密对象的授权预览（`key` 参数）。** 后台需要看到私密书签/私密分类的真实图标，而 `<img>` 不发 `Authorization` 头，因此两个端点接受 `?key=<授权>`：
 
 - 授权由 `GET /api/icon-access` 签发，形如 `<exp 毫秒时间戳>.<base64url(HMAC-SHA256)>`。签名密钥就是 `settings.jwt_secret`，**改密码触发的 `rotateJwtSecret` 会顺带作废全部已签发授权**；签名内容带域分隔前缀 `icon-access:`，所以授权串与 JWT 互不通用。
-- **寿命 30 分钟，刻意远短于会话（默认 30 天）**。授权是放在 URL 里的能力凭据，会进浏览器历史、Referer 与访问日志；它又不查 KV 撤销名单（每张私密图标一次 KV 读会打穿 `C-5` 的图标请求预算），因此登出后无法立即失效——短寿命是唯一的补偿，前端在临近过期前续签。
+- **寿命 30 分钟，刻意远短于会话（默认 30 天）**。授权是放在 URL 里的能力凭据，会进浏览器历史、Referer 与访问日志；它不查主 Bearer 会话撤销表（每张私密图标一次 D1 撤销查询会打穿 `C-5` 的图标请求预算），因此登出后无法立即失效——短寿命是唯一的补偿，前端在临近过期前续签。
 - 校验**先看形状与过期，再算 HMAC**：否则任意长度的 `key=` 都会换来一次 HMAC 运算，等于给匿名请求开一条计算放大路径。非法或过期的 `key` 一律**退回匿名口径**，响应与不带 `key` 时逐字节相同。
 - 带合法授权的响应是 `private, no-store`，且**既不读也不写 edge cache**（`cacheKey` 为 `null`）。`public/sw.js` 不接管 `/api/category-icon/*`；Cache Storage 只缓存不含 `no-store` 的 Iconify 资源，不保存用户对象图标。
 - 前端只在登录态且对象需要授权时带 `key`；公开对象保持匿名 URL，继续使用 edge cache。非法或过期 `key` 一律退回上述匿名口径。

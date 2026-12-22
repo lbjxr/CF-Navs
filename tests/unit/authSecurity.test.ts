@@ -8,6 +8,22 @@ import { getSessionTtlSeconds, isValidNewPassword } from '../../worker/routes/au
 const schema = readFileSync(new URL('../../schema.sql', import.meta.url), 'utf8')
 
 describe('atomic login attempt rate limit', () => {
+  it('indexes expiry and prunes expired clients without resetting active counters', async () => {
+    const instance = createSqliteD1(schema)
+    try {
+      await ensureInstallRateLimitTable(instance.db)
+      const now = Date.now()
+      instance.sqlite.prepare('INSERT INTO install_rate_limits VALUES (?, ?, ?), (?, ?, ?)')
+        .run('expired', 5, now - 1, 'active', 3, now + 60_000)
+      await consumeInstallAttempt(instance.db, 'new-client')
+      expect(instance.sqlite.prepare('SELECT client_key, count FROM install_rate_limits ORDER BY client_key').all())
+        .toEqual([{ client_key: 'active', count: 3 }, { client_key: 'new-client', count: 1 }])
+      expect(instance.sqlite.prepare("EXPLAIN QUERY PLAN DELETE FROM install_rate_limits WHERE reset_at <= ?").all(now))
+        .toEqual(expect.arrayContaining([expect.objectContaining({ detail: expect.stringContaining('USING INDEX') })]))
+    } finally {
+      instance.close()
+    }
+  })
   it('limits after five concurrent request slots and preserves the count', async () => {
     const instance = createSqliteD1(schema)
     try {

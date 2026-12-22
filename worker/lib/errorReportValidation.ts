@@ -13,6 +13,10 @@ export type NormalizedErrorReportEntry = {
   col?: number
 }
 
+export function sanitizeLogField(value: string): string {
+  return value.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, '')
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
@@ -23,16 +27,16 @@ function boundedInteger(value: unknown): number | undefined {
 
 export function normalizeErrorReportEntry(value: unknown, now = Date.now()): NormalizedErrorReportEntry | null {
   if (!isRecord(value) || typeof value.message !== 'string') return null
-  const message = value.message.trim().slice(0, MAX_ERROR_MESSAGE_LENGTH)
+  const message = sanitizeLogField(value.message).trim().slice(0, MAX_ERROR_MESSAGE_LENGTH)
   if (!message) return null
   const category = typeof value.category === 'string' && value.category.trim()
-    ? value.category.trim().slice(0, MAX_ERROR_CATEGORY_LENGTH).toLowerCase()
+    ? sanitizeLogField(value.category).trim().slice(0, MAX_ERROR_CATEGORY_LENGTH).toLowerCase() || 'unknown'
     : 'unknown'
   const timestamp = typeof value.timestamp === 'number' && Number.isFinite(value.timestamp) && Math.abs(value.timestamp) <= 8.64e15
     ? value.timestamp
     : now
   const url = typeof value.url === 'string' && value.url.trim()
-    ? value.url.trim().slice(0, MAX_ERROR_URL_LENGTH)
+    ? sanitizeLogField(value.url).trim().slice(0, MAX_ERROR_URL_LENGTH)
     : undefined
   const line = boundedInteger(value.line)
   const col = boundedInteger(value.col)

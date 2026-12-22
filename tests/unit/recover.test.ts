@@ -50,11 +50,13 @@ class FakeDb {
   }
 
   exec(sql: string, args: unknown[]): { success: boolean; meta: { changes: number } } {
-    if (sql.includes('CREATE TABLE IF NOT EXISTS install_rate_limits')) {
+    if (sql.includes('CREATE TABLE IF NOT EXISTS install_rate_limits') || sql.includes('CREATE INDEX IF NOT EXISTS idx_install_rate_limits_reset')) {
       return { success: true, meta: { changes: 0 } }
     }
     if (sql.includes('DELETE FROM install_rate_limits')) {
-      this.rateLimits.delete(args[0] as string)
+      if (sql.includes('reset_at <=')) {
+        for (const [key, row] of this.rateLimits) if (row.resetAt <= Number(args[0])) this.rateLimits.delete(key)
+      } else this.rateLimits.delete(args[0] as string)
       return { success: true, meta: { changes: 1 } }
     }
     if (sql.includes('INSERT INTO settings')) {

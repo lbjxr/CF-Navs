@@ -101,6 +101,7 @@ describe('versioned schema migrations', () => {
 
   it('adds error_report_rate_limits to a v4 database that predates the table', async () => {
     const v4Schema = schema.replace(/CREATE TABLE IF NOT EXISTS error_report_rate_limits \([\s\S]*?\);\n/, '')
+      .replace(/CREATE INDEX IF NOT EXISTS idx_error_report_rate_limits_reset[^;]+;\n/, '')
     expect(v4Schema).not.toContain('error_report_rate_limits')
     const instance = database(v4Schema)
     instance.sqlite.exec("INSERT INTO settings (key, value) VALUES ('schema_version', '4')")
@@ -110,6 +111,17 @@ describe('versioned schema migrations', () => {
 
     expect(hasTable(instance, 'error_report_rate_limits')).toBe(true)
     expect(storedVersion(instance)).toBe(LATEST_SCHEMA_VERSION)
+  })
+
+  it('adds authoritative revocation storage and expiry indexes to a v5 database', async () => {
+    const instance = database(ancientSchema)
+    await ensureSchema(instance.db)
+    instance.sqlite.exec("DROP TABLE IF EXISTS session_revocations; DROP INDEX IF EXISTS idx_install_rate_limits_reset; DROP INDEX IF EXISTS idx_error_report_rate_limits_reset; UPDATE settings SET value = '5' WHERE key = 'schema_version'")
+    await migrateSchema(instance.db)
+    expect(hasTable(instance, 'session_revocations')).toBe(true)
+    for (const table of ['session_revocations', 'install_rate_limits', 'error_report_rate_limits']) {
+      expect(instance.sqlite.prepare(`PRAGMA index_list(${table})`).all().length).toBeGreaterThanOrEqual(2)
+    }
   })
 
   it('is idempotent when rerun, including the forced repair path', async () => {

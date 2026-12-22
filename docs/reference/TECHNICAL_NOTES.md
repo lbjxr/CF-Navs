@@ -181,9 +181,9 @@ Worker 和前端共同承担缓存：
 ## 登录与会话
 
 - 管理员密码使用 WebCrypto PBKDF2 哈希存储。
-- Session token 以 HS256 无状态 JWT 形式签发，包含过期时间和唯一 `jti`；KV 不保存会话本身，只保存登录/点击限流状态和撤销名单。
-- 登录限流复用同一次请求已读取的 KV 状态。
-- Worker 认证中间件会在单个 isolate 内短时复用已验证 session，减少后台连续操作时的 KV 读取。
+- Session token 以 HS256 无状态 JWT 形式签发，包含过期时间和唯一 `jti`；D1 保存登录/点击/错误上报限流状态与撤销摘要；KV 只读取升级前的撤销墓碑。
+- 登录限流与安装、恢复失败计数共用 D1 `install_rate_limits` 表。
+- Worker 认证中间件在单个 isolate 内最多 15 秒复用已验证 session，减少连续操作时的 D1 撤销查询及旧 KV 墓碑兼容读取。
 - 前端 API 客户端会在内存中复用已解析的有效登录态，并监听跨标签页 storage 变更。
 
 ## 安全响应头与自定义 HTML

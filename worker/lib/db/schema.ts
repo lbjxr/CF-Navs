@@ -104,6 +104,26 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = [
       ]
     },
   },
+  {
+    version: 6,
+    name: 'authoritative session revocation and rate limit expiry indexes',
+    async statements(db) {
+      return [
+        db.prepare(`CREATE TABLE IF NOT EXISTS session_revocations (
+  token_hash TEXT PRIMARY KEY,
+  expires_at INTEGER NOT NULL
+)`),
+        db.prepare('CREATE INDEX IF NOT EXISTS idx_session_revocations_expiry ON session_revocations(expires_at)'),
+        db.prepare(`CREATE TABLE IF NOT EXISTS install_rate_limits (
+  client_key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL,
+  reset_at INTEGER NOT NULL
+)`),
+        db.prepare('CREATE INDEX IF NOT EXISTS idx_install_rate_limits_reset ON install_rate_limits(reset_at)'),
+        db.prepare('CREATE INDEX IF NOT EXISTS idx_error_report_rate_limits_reset ON error_report_rate_limits(reset_at)'),
+      ]
+    },
+  },
 ]
 
 export const LATEST_SCHEMA_VERSION = SCHEMA_STEPS[SCHEMA_STEPS.length - 1].version
@@ -125,7 +145,8 @@ function isRecoverableSchemaError(error: unknown): boolean {
     normalized.includes('has no column named') ||
     // 迁移新增的辅助表（如 click_rate_limits / error_report_rate_limits）在旧库上缺失。
     normalized.includes('no such table: click_rate_limits') ||
-    normalized.includes('no such table: error_report_rate_limits')
+    normalized.includes('no such table: error_report_rate_limits') ||
+    normalized.includes('no such table: session_revocations')
   )
 }
 

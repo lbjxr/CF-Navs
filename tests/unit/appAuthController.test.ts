@@ -137,7 +137,7 @@ describe('logoutRevocationWarning', () => {
   it('distinguishes a missing binding from a failed write', () => {
     const unavailable = logoutRevocationWarning({ revoked: false, reason: 'store_unavailable' })
     const unconfigured = logoutRevocationWarning({ revoked: false, reason: 'store_unconfigured' })
-    expect(unconfigured).toContain('部署缺少 SESSION 绑定')
+    expect(unconfigured).toContain('部署缺少 D1 或 SESSION 绑定')
     expect(unconfigured).not.toBe(unavailable)
   })
 

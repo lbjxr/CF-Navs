@@ -25,6 +25,7 @@ export async function consumeErrorReportQuota(env: Env, ip: string, now = Date.n
   pruneBlocked(now)
   if ((blockedUntil.get(clientKey) ?? 0) > now) return false
 
+  await env.DB.prepare('DELETE FROM error_report_rate_limits WHERE reset_at <= ?').bind(now).run()
   const resetAt = now + WINDOW_MS
   const row = await env.DB.prepare(`
     INSERT INTO error_report_rate_limits (client_key, count, reset_at)

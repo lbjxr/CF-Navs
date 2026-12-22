@@ -34,20 +34,23 @@ export const authPublicRoutes = new Hono<HonoEnv>()
 export const authProtectedRoutes = new Hono<HonoEnv>()
 
 authPublicRoutes.post('/login', loginRateLimit, async (c) => {
-  let credentials: AdminCredentials
-  try {
-    credentials = await ensureAdminBootstrap(c.env)
-  } catch (error) {
-    return serverError(c, 'admin bootstrap failed', error)
-  }
-
-  const body = await readJson<LoginReq>(c)
+  const body = await readJson<LoginReq>(c, 4096)
   if (!body) return c.json(fail(ErrCode.BAD_REQUEST, 'invalid request body'))
 
   const username = typeof body.username === 'string' ? body.username.trim() : ''
   const password = body.password
   if (!username || typeof password !== 'string' || !password) {
     return c.json(fail(ErrCode.BAD_REQUEST, 'username and password are required'))
+  }
+  if (password.length > MAX_PASSWORD_LENGTH) {
+    return c.json(fail(ErrCode.BAD_REQUEST, `password must not exceed ${MAX_PASSWORD_LENGTH} characters`))
+  }
+
+  let credentials: AdminCredentials
+  try {
+    credentials = await ensureAdminBootstrap(c.env)
+  } catch (error) {
+    return serverError(c, 'admin bootstrap failed', error)
   }
 
   const ip = getClientIp(c)
@@ -68,30 +71,22 @@ authPublicRoutes.post('/login', loginRateLimit, async (c) => {
 })
 
 authProtectedRoutes.post('/logout', authRequired, async (c) => {
-  // authRequired 已经校验过 token，这里只是取回原始串用于写撤销名单。
+  // authRequired 已经校验过 token，这里只是取回原始串用于写撤销记录。
   const token = extractBearerToken(c.req.header('Authorization'))
   if (!token) {
     return c.json(fail(ErrCode.UNAUTHORIZED, 'unauthorized'), 401)
   }
 
-  // 清内存缓存只影响当前 isolate，JWT 本身在 exp 之前照样有效。
-  // 必须写撤销名单，否则「退出登录」在共享设备上等于什么都没做。
-  //
-  // `store_unconfigured` 在 PROB-31 之后仍然可达，但只在一个很窄的窗口里：
-  // `validateSession` 的 isolate 内存缓存命中时会提前返回，不再复查绑定，所以「绑定存在
-  // 时验过并缓存 → 绑定被移除 → 15 秒内 logout」这条路径能进到这里。缓存过期后
-  // `authRequired` 就会直接 401，不会再走到这个分支。
+  // Cached auth may reach logout even after a binding is removed; report rather than skip revocation.
   let result: LogoutResp
-  if (!hasSessionBinding(c.env)) {
+  if (!c.env.DB || typeof c.env.DB.prepare !== 'function' || !hasSessionBinding(c.env)) {
     result = { revoked: false, reason: 'store_unconfigured' }
   } else {
     try {
-      await revokeSession(c.env.SESSION, token, c.get('sessionExpiresAt'))
+      await revokeSession(c.env.DB, token, c.get('sessionExpiresAt'))
       result = { revoked: true }
     } catch {
-      // KV 不可用时不让退出登录失败：前端仍要清本地登录态，token 也只是回到
-      // 加这层之前的状态。但不能再谎称撤销成功——调用方需要能分辨这种情况，
-      // 否则共享设备上的用户会以为已经退出，而 token 还能用到 exp。
+      // D1 写失败仍让前端清本地登录态，但不能声称 token 已撤销。
       result = { revoked: false, reason: 'store_unavailable' }
     }
   }

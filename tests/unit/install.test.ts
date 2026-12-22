@@ -111,6 +111,11 @@ class FakeDb {
       return 1
     }
     if (sql.includes('DELETE FROM install_rate_limits')) {
+      if (sql.includes('reset_at <=')) {
+        let changes = 0
+        for (const [key, row] of this.rateLimits) if (row.resetAt <= Number(params[0])) { this.rateLimits.delete(key); changes += 1 }
+        return changes
+      }
       return this.rateLimits.delete(String(params[0])) ? 1 : 0
     }
     if (sql.includes('DELETE FROM settings')) {

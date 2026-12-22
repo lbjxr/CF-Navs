@@ -21,8 +21,7 @@ export interface Variables {
    */
   clientIp?: string
   username: string
-  // 认证中间件校验通过的会话过期时间。退出登录用它算撤销名单的 TTL，
-  // 省掉一次重复的 JWT 校验和 KV 读取。
+  // 认证中间件校验通过的会话过期时间，供退出登录写 D1 撤销记录使用，避免重复验签。
   sessionExpiresAt: number
   // authRequired 在本请求内已校验通过。受保护子应用统一挂了 authRequired，个别路由模块
   // 仍保留逐路由的 authRequired 作为纵深防御（模块被单独挂载或单测时仍受保护），

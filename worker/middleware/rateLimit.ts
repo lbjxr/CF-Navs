@@ -37,8 +37,8 @@ export async function clearLoginFailures(env: Env, ip: string): Promise<void> {
 
 export const loginRateLimit: MiddlewareHandler<HonoEnv> = async (c, next) => {
   // 缺 `SESSION` 绑定时给出可定位的错误，而不是让 `env.SESSION.get` 抛 TypeError 由
-  // 全局 onError 兜成 `code=1500 internal server error`（PROB-31）。登录限流的整个意义
-  // 就是那个 KV，没有它不能假装限流成功——口径与 `/install` 的 `bindings_missing` 一致。
+  // 全局 onError 兜成 `code=1500 internal server error`（PROB-31）。限流已使用 D1，
+  // 但旧 KV 撤销记录仍需兼容读取，故保留与 `/install` 一致的缺绑定 fail-closed 口径。
   if (!hasSessionBinding(c.env)) {
     return c.json(fail(ErrCode.SERVER_ERROR, 'required SESSION binding is unavailable'))
   }
