@@ -186,6 +186,16 @@ describe('browser bookmark sync', () => {
     expect(receipt.data_version).toBeNull()
   })
 
+  it('guards each browser-sync insert against a concurrent same-category URL', async () => {
+    const { db, inserts } = createBrowserSyncDb()
+    const result = await syncBrowserBookmarks(db, [{ title: 'A', url: 'https://a.example' }], undefined, 12)
+
+    expect(result).toMatchObject({ created: 1, skipped: 0 })
+    expect(inserts[0].sql).toContain('NOT EXISTS (SELECT 1 FROM bookmarks')
+    expect(inserts[0].sql).toContain('WHERE category_id = target.cid AND url = ?')
+    expect(inserts[0].params.at(-1)).toBe('https://a.example')
+  })
+
   it('deduplicates URLs within the explicitly selected category only', async () => {
     const { db, inserts } = createBrowserSyncDb()
 

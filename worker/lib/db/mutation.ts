@@ -27,6 +27,15 @@ export interface DataVersionGuard {
   params: unknown[]
 }
 
+export function dataVersionFenceStatement(db: D1Database, version: string | null): D1PreparedStatement {
+  return db.prepare(`INSERT INTO settings (key, value)
+    SELECT 'data_version', NULL FROM (SELECT 1 UNION ALL SELECT 2)
+    WHERE NOT (
+      (? IS NULL AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'data_version'))
+      OR EXISTS (SELECT 1 FROM settings WHERE key = 'data_version' AND value IS ?)
+    )`).bind(version, version)
+}
+
 // INSERT OR REPLACE 与 schema.sql 里图标触发器的写法一致；value 存 JSON 字符串。
 export function dataVersionStatement(
   db: D1Database,

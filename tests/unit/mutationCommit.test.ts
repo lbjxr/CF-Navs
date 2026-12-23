@@ -12,7 +12,7 @@ import {
   sortBookmarks,
   updateBookmark,
 } from '../../worker/lib/db/bookmarks'
-import { batchDeleteCategories, createCategory, deleteCategory, updateCategory } from '../../worker/lib/db/categories'
+import { batchDeleteCategories, CategoryConflictError, createCategory, deleteCategory, updateCategory } from '../../worker/lib/db/categories'
 import { ensureBrowserSyncCategoryStatement } from '../../worker/lib/db/browserSync'
 import { importData } from '../../worker/lib/db/import'
 import { Mutation, commitMutation, createMutationReceipt } from '../../worker/lib/db/mutation'
@@ -118,6 +118,42 @@ describe('commitMutation: business write and data_version share one batch', () =
     expect(version(instance)).toBe(before)
     expect(receipt.data_version).toBeNull()
     expect(instance.sqlite.prepare('SELECT COUNT(*) AS n FROM categories WHERE id = 50').get()).toEqual({ n: 0 })
+  })
+
+  it('rejects a category delete when a child appears after the preflight check', async () => {
+    const instance = database()
+    instance.sqlite.exec("INSERT INTO bookmarks(id,category_id,title,url,sort,created_at) VALUES(1,1,'Bookmark','https://example.com',0,1)")
+    const originalBatch = instance.db.batch.bind(instance.db)
+    let injected = false
+    ;(instance.db as unknown as { batch: typeof instance.db.batch }).batch = async (statements) => {
+      if (!injected) {
+        injected = true
+        instance.sqlite.exec("INSERT INTO categories(id,parent_id,title,sort,created_at) VALUES(2,1,'Child',0,1)")
+      }
+      return originalBatch(statements)
+    }
+
+    await expect(deleteCategory(instance.db, 1)).rejects.toBeInstanceOf(CategoryConflictError)
+    expect(instance.sqlite.prepare('SELECT id FROM categories ORDER BY id').all()).toEqual([{ id: 1 }, { id: 2 }])
+    expect(instance.sqlite.prepare('SELECT id FROM bookmarks').all()).toEqual([{ id: 1 }])
+  })
+
+  it('rejects a batch category delete when a child appears after the preflight check', async () => {
+    const instance = database()
+    instance.sqlite.exec("INSERT INTO bookmarks(id,category_id,title,url,sort,created_at) VALUES(1,1,'Bookmark','https://example.com',0,1)")
+    const originalBatch = instance.db.batch.bind(instance.db)
+    let injected = false
+    ;(instance.db as unknown as { batch: typeof instance.db.batch }).batch = async (statements) => {
+      if (!injected) {
+        injected = true
+        instance.sqlite.exec("INSERT INTO categories(id,parent_id,title,sort,created_at) VALUES(2,1,'Child',0,1)")
+      }
+      return originalBatch(statements)
+    }
+
+    await expect(batchDeleteCategories(instance.db, [1])).rejects.toBeInstanceOf(CategoryConflictError)
+    expect(instance.sqlite.prepare('SELECT id FROM categories ORDER BY id').all()).toEqual([{ id: 1 }, { id: 2 }])
+    expect(instance.sqlite.prepare('SELECT id FROM bookmarks').all()).toEqual([{ id: 1 }])
   })
 
   it('keeps category mutations, guards and counts consistent', async () => {

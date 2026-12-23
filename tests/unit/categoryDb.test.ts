@@ -132,6 +132,15 @@ describe('category database hierarchy rules', () => {
     expect(fake.batchCalls).toBe(0)
   })
 
+  it('puts the no-children condition on the category DELETE itself', async () => {
+    const fake = createDb((sql) => ({ all: () => [] }))
+
+    await expect(deleteCategory(fake.db, 1)).resolves.toBe(true)
+    const deletion = fake.prepared.find((entry) => entry.sql.startsWith('DELETE FROM categories'))!
+    expect(deletion.sql).toContain('NOT EXISTS (SELECT 1 FROM categories WHERE parent_id = ?)')
+    expect(deletion.params).toEqual([1, 1])
+  })
+
   it('preserves the existing parent when legacy update payloads omit parent_id', async () => {
     const fake = createDb((sql) => ({
       first: () => {

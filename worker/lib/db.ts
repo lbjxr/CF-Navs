@@ -55,12 +55,13 @@ export {
   writeSettingsPatch,
 } from './db/settings'
 
-export { importData } from './db/import'
+export { getMergeImportState, importData, ImportConflictError } from './db/import'
 
 export {
   Mutation,
   commitMutation,
   createMutationReceipt,
+  dataVersionFenceStatement,
   type MutationReceipt,
 } from './db/mutation'
 

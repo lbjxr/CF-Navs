@@ -209,14 +209,21 @@ export async function deleteCategory(db: D1Database, id: number, receipt?: Mutat
     throw new CategoryConflictError('category has child categories')
   }
 
-  // DELETE 不触发图标触发器：守卫放在最前，「删除前分类存在」才提升版本。
+  // Keep the no-children check on both deletes: preflight and write must agree.
+  const childGuard = 'NOT EXISTS (SELECT 1 FROM categories WHERE parent_id = ?)'
   const [, categoryDelete] = await new Mutation(db)
-    .bump({ sql: 'EXISTS (SELECT 1 FROM categories WHERE id = ?)', params: [id] })
+    .bump({
+      sql: `(${childGuard} AND EXISTS (SELECT 1 FROM categories WHERE id = ?))`,
+      params: [id, id],
+    })
     .add(
-      db.prepare('DELETE FROM bookmarks WHERE category_id = ?').bind(id),
-      db.prepare('DELETE FROM categories WHERE id = ?').bind(id),
+      db.prepare(`DELETE FROM bookmarks WHERE category_id = ? AND ${childGuard}`).bind(id, id),
+      db.prepare(`DELETE FROM categories WHERE id = ? AND ${childGuard}`).bind(id, id),
     )
     .commit(receipt)
+  if ((categoryDelete?.meta?.changes ?? 0) === 0 && (await getChildCounts(db, [id])).has(id)) {
+    throw new CategoryConflictError('category has child categories')
+  }
   return (categoryDelete?.meta?.changes ?? 0) > 0
 }
 
@@ -238,14 +245,15 @@ export async function batchDeleteCategories(
   const chunks = chunkIds(unique)
   for (const chunk of chunks) {
     const list = placeholders(chunk.length)
+    const childGuard = `NOT EXISTS (SELECT 1 FROM categories WHERE parent_id IN (${list}))`
     mutation
       .bump({
-        sql: `(EXISTS (SELECT 1 FROM categories WHERE id IN (${list})) OR EXISTS (SELECT 1 FROM bookmarks WHERE category_id IN (${list})))`,
-        params: [...chunk, ...chunk],
+        sql: `(${childGuard} AND (EXISTS (SELECT 1 FROM categories WHERE id IN (${list})) OR EXISTS (SELECT 1 FROM bookmarks WHERE category_id IN (${list}))))`,
+        params: [...chunk, ...chunk, ...chunk],
       })
       .add(
-        db.prepare(`DELETE FROM bookmarks WHERE category_id IN (${list})`).bind(...chunk),
-        db.prepare(`DELETE FROM categories WHERE id IN (${list})`).bind(...chunk),
+        db.prepare(`DELETE FROM bookmarks WHERE category_id IN (${list}) AND ${childGuard}`).bind(...chunk, ...chunk),
+        db.prepare(`DELETE FROM categories WHERE id IN (${list}) AND ${childGuard}`).bind(...chunk, ...chunk),
       )
   }
   const results = await mutation.commit(receipt)

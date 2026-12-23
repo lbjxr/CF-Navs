@@ -117,10 +117,12 @@ export async function syncBrowserBookmarks(
          SELECT target.cid, ?, ?, ?, ?, NULL, NULL, NULL, 1, 0,
            COALESCE((SELECT MAX(sort) FROM bookmarks WHERE category_id = target.cid), -1) + 1, ?
          FROM (SELECT ${categoryExpr} AS cid) AS target
-         WHERE target.cid IS NOT NULL AND EXISTS (SELECT 1 FROM categories WHERE id = target.cid)
+         WHERE target.cid IS NOT NULL
+           AND EXISTS (SELECT 1 FROM categories WHERE id = target.cid)
+           AND NOT EXISTS (SELECT 1 FROM bookmarks WHERE category_id = target.cid AND url = ?)
          RETURNING bookmarks.id`,
       )
-      .bind(bookmark!.title, bookmark!.url, bookmark!.icon, bookmark!.icon_source, now, categoryParam))
+      .bind(bookmark!.title, bookmark!.url, bookmark!.icon, bookmark!.icon_source, now, categoryParam, bookmark!.url))
   }
   const results = await mutation.commit(receipt)
   const insertResults = existing ? results : results.slice(1)
