@@ -56,6 +56,19 @@ describe('settings length limits', () => {
     })).toEqual({ field: 'backgrounds.light.maskColor', max: BACKGROUND_COLOR_MAX_LENGTH })
   })
 
+  it('limits every search engine string while retaining the nested field path', () => {
+    const validEngine = { name: 'Google', icon: '', url_template: 'https://google.test/?q={q}' }
+    expect(findSettingsLengthError({ search_engine: { current: 'Google', engines: [
+      { name: 'n'.repeat(100), icon: 'i'.repeat(2048), url_template: 'u'.repeat(2045) + '{q}' },
+    ] } })).toBeNull()
+    expect(findSettingsLengthError({ search_engine: { current: 'Google', engines: [{ ...validEngine, name: 'x'.repeat(101) }] } }))
+      .toEqual({ field: 'search_engine.engines.0.name', max: 100 })
+    expect(findSettingsLengthError({ search_engine: { current: 'Google', engines: [{ ...validEngine, icon: 'x'.repeat(2049) }] } }))
+      .toEqual({ field: 'search_engine.engines.0.icon', max: 2048 })
+    expect(findSettingsLengthError({ search_engine: { current: 'Google', engines: [{ ...validEngine, url_template: 'x'.repeat(2049) }] } }))
+      .toEqual({ field: 'search_engine.engines.0.url_template', max: 2048 })
+  })
+
   it('ignores absent, null and non-string fields', () => {
     // 类型校验由路由自己做，长度检查不该对非字符串误报
     expect(findSettingsLengthError({})).toBeNull()

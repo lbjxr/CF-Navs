@@ -36,6 +36,20 @@ const backgroundFields = recordFields([
 // Invalid partial background fields historically report the object, not its leaf.
 const backgroundRule: FieldValidator = (value) => backgroundFields(value) === null ? null : ''
 
+export function findSearchEngineSettingError(value: unknown): string | null {
+  if (!isRecord(value)) return ''
+  if (typeof value.current !== 'string') return 'current'
+  if (!Array.isArray(value.engines)) return 'engines'
+  for (let index = 0; index < value.engines.length; index += 1) {
+    const engine = value.engines[index]
+    if (!isRecord(engine)) return `engines.${index}`
+    if (typeof engine.name !== 'string' || !engine.name.trim()) return `engines.${index}.name`
+    if (typeof engine.icon !== 'string') return `engines.${index}.icon`
+    if (typeof engine.url_template !== 'string' || !engine.url_template.includes('{q}')) return `engines.${index}.url_template`
+  }
+  return null
+}
+
 const SETTINGS_PATCH_RULES = [
   ['theme', ['light', 'dark', 'auto']],
   ['background_preset_id', ['custom', ...BUILTIN_BACKGROUND_PRESET_IDS]],
@@ -54,7 +68,7 @@ const SETTINGS_PATCH_RULES = [
     ['light', backgroundRule],
     ['dark', backgroundRule],
   ], 'required')],
-  ['search_engine', recordFields([])],
+  ['search_engine', findSearchEngineSettingError],
   ['card_background_color', 'string'],
   ['card_show_description', 'boolean'],
   ['card_description_mode', ['always', 'hover', 'hidden']],
@@ -78,7 +92,7 @@ const SETTINGS_PATCH_RULES = [
   ['footer_html', 'string'],
 ] as const satisfies ReadonlyArray<readonly [field: keyof Settings, rule: FieldRule]>
 
-/** Type validation only; normalization and character limits retain their existing owners. */
+/** Payload shape validation; normalization and length errors retain their existing paths. */
 export function findSettingsPayloadError(value: unknown): string | null {
   return isRecord(value) ? firstInvalidField(value, SETTINGS_PATCH_RULES) : 'settings payload'
 }

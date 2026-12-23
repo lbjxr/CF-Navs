@@ -26,6 +26,8 @@ export const SETTINGS_MAX_LENGTHS = {
 // 背景相关字段单独列：value 可能是 data URI，上限比普通文本高一个量级。
 export const BACKGROUND_VALUE_MAX_LENGTH = 262_144
 export const BACKGROUND_COLOR_MAX_LENGTH = 64
+const SEARCH_ENGINE_MAX_LENGTHS = { name: 100, icon: 2048, url_template: 2048 } as const
+const BACKGROUND_MAX_LENGTHS = { value: BACKGROUND_VALUE_MAX_LENGTH, maskColor: BACKGROUND_COLOR_MAX_LENGTH } as const
 
 export function countCodePoints(value: string): number {
   let count = 0
@@ -39,37 +41,32 @@ export function exceedsLength(value: unknown, max: number): boolean {
 
 export type SettingsLengthError = { field: string; max: number }
 
-function checkBackground(
-  label: string,
-  background: Partial<Settings['background']> | undefined,
-): SettingsLengthError | null {
-  if (!background) return null
-
-  if (exceedsLength(background.value, BACKGROUND_VALUE_MAX_LENGTH)) {
-    return { field: `${label}.value`, max: BACKGROUND_VALUE_MAX_LENGTH }
+function checkLengths(value: unknown, limits: Readonly<Record<string, number>>, prefix = ''): SettingsLengthError | null {
+  if (!value || typeof value !== 'object') return null
+  for (const [field, max] of Object.entries(limits)) {
+    if (exceedsLength((value as Record<string, unknown>)[field], max)) return { field: `${prefix}${field}`, max }
   }
-  if (exceedsLength(background.maskColor, BACKGROUND_COLOR_MAX_LENGTH)) {
-    return { field: `${label}.maskColor`, max: BACKGROUND_COLOR_MAX_LENGTH }
-  }
-
   return null
 }
 
 export function findSettingsLengthError(body: Record<string, unknown>): SettingsLengthError | null {
-  for (const [field, max] of Object.entries(SETTINGS_MAX_LENGTHS)) {
-    if (exceedsLength(body[field], max)) return { field, max }
-  }
-
-  const background = body.background as Partial<Settings['background']> | undefined
-  const rootError = checkBackground('background', background)
+  const rootError = checkLengths(body, SETTINGS_MAX_LENGTHS)
   if (rootError) return rootError
 
-  const backgrounds = body.backgrounds as Partial<Settings['backgrounds']> | undefined
-  if (backgrounds) {
-    for (const theme of ['light', 'dark'] as const) {
-      const themeError = checkBackground(`backgrounds.${theme}`, backgrounds[theme])
-      if (themeError) return themeError
+  const search = body.search_engine as Partial<Settings['search_engine']> | undefined
+  if (Array.isArray(search?.engines)) {
+    for (const [index, engine] of search.engines.entries()) {
+      const error = checkLengths(engine, SEARCH_ENGINE_MAX_LENGTHS, `search_engine.engines.${index}.`)
+      if (error) return error
     }
+  }
+
+  const backgrounds = body.backgrounds as Partial<Settings['backgrounds']> | undefined
+  for (const [field, value] of [
+    ['background', body.background], ['backgrounds.light', backgrounds?.light], ['backgrounds.dark', backgrounds?.dark],
+  ] as const) {
+    const error = checkLengths(value, BACKGROUND_MAX_LENGTHS, `${field}.`)
+    if (error) return error
   }
 
   return null
