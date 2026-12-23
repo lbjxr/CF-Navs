@@ -257,6 +257,9 @@ export async function batchDeleteCategories(
       )
   }
   const results = await mutation.commit(receipt)
+  const childCountsAfter = await getChildCounts(db, unique)
+  const racedId = unique.find((id) => (childCountsAfter.get(id) ?? 0) > 0)
+  if (racedId != null) throw new CategoryConflictError(`category ${racedId} has child categories`)
   let deleted = 0
   let deleted_bookmarks = 0
   results.forEach((result, index) => {
