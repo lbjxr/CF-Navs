@@ -208,13 +208,13 @@ Chrome/Edge 扩展通过 `OPTIONS /api/categories` 预检后读取此列表；CO
 | GET | `/api/fetch-favicon?url=` | 登录 | 服务端依次解析目标站 `<link rel="icon">`、Web App Manifest `icons[]`、`/favicon.ico`，失败或超时回退 `favicon.im`。整体 6 秒 deadline 会真正取消在途的候选探测、页面抓取与 manifest 抓取，挂死的目标在 deadline 到达时回退 `favicon.im`，不会持续数十秒 |
 | GET | `/api/iconify-search?query=` | 登录 | 搜索 Iconify 候选并返回预览地址 |
 | GET | `/api/icon-access` | 登录 | 签发后台预览私密对象图标用的短期授权，返回 `IconAccessResp`。响应 `private, no-store` |
-| GET | `/api/icon/:id` | 无 | 书签图标代理。匿名请求用一次 D1 往返读取目标书签、所属分类祖先链与站点公开模式做当前可见性判定，再允许命中 Cloudflare edge cache；不可见/未知对象返回不含标题与域名的 `no-store` 文字兜底，公开对象 cache miss 时读取图标地址、标题与 D1 中缓存的 `icon_blob`，无 blob 时按书签保存的 HTTP(S) 图标地址服务端抓取并写回 D1 |
-| GET | `/api/category-icon/:id` | 无 | 分类图标代理。匿名请求用一次 D1 往返读取目标分类、祖先链与站点公开模式做当前可见性判定，再允许命中 Cloudflare edge cache；不可见/未知对象返回 `no-store` 文字兜底，公开对象 cache miss 时服务端抓取 HTTP(S) 分类图标。Service Worker 不再 cache-first 拦截该路径 |
-| GET | `/api/iconify/:set/:name.svg` | 无 | Iconify 图标预览代理。新增/编辑书签弹窗通过该同源代理预览，成功响应可被 Cloudflare edge cache 复用；失败时返回临时 SVG 文字图标并带 `X-Icon-Fallback: 1`（缓存策略见下方「图标抓取失败的两种兜底」）。图标名非法（含畸形百分号编码）返回 HTTP 400 的纯文本兜底，不是服务端错误 |
+| GET | `/api/icon/:id` | 无 | 书签图标代理。匿名请求用一次 D1 往返读取目标书签、所属分类祖先链与站点公开模式做当前可见性判定，再尝试查询 Worker Cache API（入口与局部性限制见下文）；不可见/未知对象返回不含标题与域名的 `no-store` 文字兜底，缓存未命中时读取图标地址、标题与 D1 中缓存的 `icon_blob`，无 blob 时按书签保存的 HTTP(S) 图标地址服务端抓取并写回 D1 |
+| GET | `/api/category-icon/:id` | 无 | 分类图标代理。匿名请求用一次 D1 往返读取目标分类、祖先链与站点公开模式做当前可见性判定，再尝试查询 Worker Cache API（入口与局部性限制见下文）；不可见/未知对象返回 `no-store` 文字兜底，缓存未命中时服务端抓取 HTTP(S) 分类图标。Service Worker 不再 cache-first 拦截该路径 |
+| GET | `/api/iconify/:set/:name.svg` | 无 | Iconify 图标预览代理。新增/编辑书签弹窗通过该同源代理预览；Worker Cache API 的正文复用受入口与数据中心局部性限制（见下文），失败时返回临时 SVG 文字图标并带 `X-Icon-Fallback: 1`（缓存策略见下方「图标抓取失败的两种兜底」）。图标名非法（含畸形百分号编码）返回 HTTP 400 的纯文本兜底，不是服务端错误 |
 
-**图标端点的匿名可见性规则。** `/api/icon/:id` 与 `/api/category-icon/:id` 按可猜测的整数 ID 寻址且不要求登录，因此两者都在**共享 edge cache 命中之前**做当前可见性判定，口径与 `/api/public/data` 完全一致：私密书签不可见；公开书签只要挂在私密分类（或私密分类的后代）下同样不可见；私密分类及其后代不可见；分类缺失、祖先链循环或无法读取权威元数据也按不可见处理。层级规则复用 `getPublicCategoryIds` 的祖先链遍历。被拒绝的请求返回**不含标题与域名**、`Cache-Control: no-store` 的兜底 SVG，与「ID 不存在」的响应完全一致，不提供存在性或内容线索。
+**图标端点的匿名可见性规则。** `/api/icon/:id` 与 `/api/category-icon/:id` 按可猜测的整数 ID 寻址且不要求登录，因此两者都在**Worker Cache API 查询之前**做当前可见性判定，口径与 `/api/public/data` 完全一致：私密书签不可见；公开书签只要挂在私密分类（或私密分类的后代）下同样不可见；私密分类及其后代不可见；分类缺失、祖先链循环或无法读取权威元数据也按不可见处理。层级规则复用 `getPublicCategoryIds` 的祖先链遍历。被拒绝的请求返回**不含标题与域名**、`Cache-Control: no-store` 的兜底 SVG，与「ID 不存在」的响应完全一致，不提供存在性或内容线索。可缓存正文的入口与数据中心边界见上文。
 
-**公开模式关闭时站点仅登录可见。** 公开模式是可见性判定的一部分（`settings.public_mode` 的标量子查询，与祖先链判定同一条语句、同一次往返）：`public_mode` 不是 JSON `true` 时（缺行、非法值、`false`）匿名请求直接走与「对象不可见」完全相同的兜底路径（同一份无标题、无域名的 SVG，`Cache-Control: no-store`），且在 edge cache 命中查询之前就返回。私有站点因此不泄露图标、不泄露标题前缀，也不泄露 id 是否存在；`key` 授权路径不受此限制，签名合法时仍返回真实私密图标。
+**公开模式关闭时站点仅登录可见。** 公开模式是可见性判定的一部分（`settings.public_mode` 的标量子查询，与祖先链判定同一条语句、同一次往返）：`public_mode` 不是 JSON `true` 时（缺行、非法值、`false`）匿名请求直接走与「对象不可见」完全相同的兜底路径（同一份无标题、无域名的 SVG，`Cache-Control: no-store`），且在 Worker Cache API 查询之前就返回。私有站点因此不泄露图标、不泄露标题前缀，也不泄露 id 是否存在；`key` 授权路径不受此限制，签名合法时仍返回真实私密图标。
 
 **编辑弹窗的自动图标不会覆盖用户选择。** 书签编辑弹窗自动获取图标（`GET /api/fetch-favicon`）的响应只在请求期间网址与图标选择都未变化时才会自动选中：用户改了网址，或在等待期间手动选了其它图标，晚到的响应只保留为候选，不覆盖当前选择。
 
@@ -226,15 +226,15 @@ Chrome/Edge 扩展通过 `OPTIONS /api/categories` 预检后读取此列表；CO
 - 带合法授权的响应是 `private, no-store`，且**既不读也不写 edge cache**（`cacheKey` 为 `null`）。`public/sw.js` 不接管 `/api/category-icon/*`；Cache Storage 只缓存不含 `no-store` 的 Iconify 资源，不保存用户对象图标。
 - 前端只在登录态且对象需要授权时带 `key`；公开对象保持匿名 URL，继续使用 edge cache。非法或过期 `key` 一律退回上述匿名口径。
 
-匿名公开图标的客户端响应统一使用 `Cache-Control: no-store`，避免站点级 Browser Cache TTL（例如共享域名的 4 小时默认值）把可撤回的图标留在访问者浏览器；Worker 内部的 `caches.default` 仍分别保留真实图标 `s-maxage=518400` 与永久缺图 `s-maxage=300`。公开对象命中 edge cache 后也必须重新包装为客户端 `no-store`，不能直接透传缓存副本的公开头。发布时递增 icon cache namespace 与 Service Worker cache 版本，使旧 edge/SW 条目不可达；浏览器已经保存的旧 HTTP cache 无法远程撤回，因此客户端 URL 版本也要递增。
+匿名公开图标的客户端响应统一使用 `Cache-Control: no-store`，避免站点级 Browser Cache TTL（例如共享域名的 4 小时默认值）把可撤回的图标留在访问者浏览器；在支持 Cache API 的自定义域名/route 部署中，Worker 内部 `caches.default` 分别为真实图标与永久缺图设置 `s-maxage=518400` 和 `s-maxage=300`。`workers.dev` 上 Cache API 操作不生效；支持的部署中缓存也只在当前数据中心有效，不承诺跨中心传播或每次命中。公开对象命中 edge cache 后也必须重新包装为客户端 `no-store`，不能直接透传缓存副本的公开头。发布时递增 icon cache namespace 与 Service Worker cache 版本，使旧 edge/SW 条目不可达；浏览器已经保存的旧 HTTP cache 无法远程撤回，因此客户端 URL 版本也要递增。
 
-**代码级缓存分离。** 只有 `/api/icon/:id` 与 `/api/category-icon/:id` 使用「Edge 可缓存、客户端 no-store」边界；`/api/iconify/*` 和站点元信息继续使用各自的公开缓存策略。合法授权响应继续 `private, no-store`，不读写共享 edge cache。对象代理响应不会持久化到浏览器对象图标缓存；当前 `cf-navs-bookmark-icons-v2` 仅可保存允许本地优化的原始外站图标，`v1` 仅作为旧版本迁移清理目标。这是隐私撤回优先于对象图标本地命中率的有意取舍。
+**代码级缓存分离。** 只有 `/api/icon/:id` 与 `/api/category-icon/:id` 使用「Worker Cache API 可缓存、客户端 no-store」边界；`/api/iconify/*` 和站点元信息继续使用各自的公开缓存策略。合法授权响应继续 `private, no-store`，不读写共享缓存。对象代理响应不会持久化到浏览器对象图标缓存；当前 `cf-navs-bookmark-icons-v2` 仅可保存允许本地优化的原始外站图标，`v1` 仅作为旧版本迁移清理目标。这是隐私撤回优先于对象图标本地命中率的有意取舍。
 
-真实图标与兜底图标的缓存策略仍然分开：公开真实图标可在 edge cache 复用，但客户端不保存；公开对象的永久缺图兜底可使用短 `s-maxage=300`，客户端仍为 `no-store`；隐私拒绝/未知对象的兜底不进入共享缓存。
+真实图标与兜底图标的缓存策略仍然分开：公开真实图标在受支持入口的 Worker Cache API 中尝试复用，但客户端不保存；公开对象的永久缺图兜底可使用短 `s-maxage=300`，客户端仍为 `no-store`；隐私拒绝/未知对象的兜底不进入共享缓存。
 
 
 **图标抓取失败的两种兜底。**
-- 图标确实不存在（`missing`）时，Worker 内部 edge cache 使用 `s-maxage=300`；返回浏览器的响应仍为 `no-store`。超时、网络错误、`429`/`5xx`、空 body 等瞬时失败一律 `no-store`。隐私拒绝/未知对象的兜底也一律 `no-store`，不能写入共享缓存。
+- 图标确实不存在（`missing`）时，Worker Cache API 的响应设置 `s-maxage=300`，在支持入口尝试缓存；返回浏览器的响应仍为 `no-store`。超时、网络错误、`429`/`5xx`、空 body 等瞬时失败一律 `no-store`。隐私拒绝/未知对象的兜底也一律 `no-store`，不能写入共享缓存。
 
 图标来源包括：
 
@@ -245,11 +245,11 @@ Chrome/Edge 扩展通过 `OPTIONS /api/categories` 预检后读取此列表；CO
 - `iconify`：使用 Iconify SVG API，保存格式为 `https://api.iconify.design/{set}/{name}.svg`，例如 `mdi:home` 或 `https://icon-sets.iconify.design/mdi/home/` 会转换为 `https://api.iconify.design/mdi/home.svg`；新增/编辑弹窗会展示 Iconify 候选，候选、手动输入预览和 icon-sets 页面链接都通过 `/api/iconify/{set}/{name}.svg` 代理加载。
 - `custom`：手动填写 URL、表情、纯文字或图床地址。非 URL / 非 data URI 的值会在首页按文本图标直接渲染。
 
-创建或更新书签后，前端会对普通 HTTP(S) 图标显式调用刷新接口，尽量缓存到 `bookmarks.icon_blob`；普通 Iconify 预览与 icon-sets 页面链接不主动写入 `icon_blob`（显式刷新和可信副本协议可取得并版本化成功图片），新增/编辑弹窗、后台预览和首页展示都通过 `/api/iconify/:set/:name.svg` 同源代理，由 Cloudflare edge cache 复用。更新书签但图标地址或图标来源未改变时不会清空已有 `icon_blob`。**聚合响应不下发 `icon_blob`（该字段为 `null`），而以 `icon_cached` 表示 D1 中是否已有持久化缓存**；首页据此取得图标：已有 `icon_blob` 时使用内嵌 data URI，普通 HTTP(S) 图标在缺少本地副本时读取 `/api/icon/:id` 当前响应并仅用于当前渲染，不再写入浏览器 Cache Storage；失败时回退到保存的原始 HTTP(S) 图标 URL。HTTP(S) 分类图片使用 `/api/category-icon/:id?v=...`，data URI、文字和表情分类图标直接渲染；一级标题、二级标签、搜索分组和折叠导航复用相同解析与图片失败回退规则。
+创建或更新书签后，前端会对普通 HTTP(S) 图标显式调用刷新接口，尽量缓存到 `bookmarks.icon_blob`；普通 Iconify 预览与 icon-sets 页面链接不主动写入 `icon_blob`（显式刷新和可信副本协议可取得并版本化成功图片），新增/编辑弹窗、后台预览和首页展示都通过 `/api/iconify/:set/:name.svg` 同源代理，按 Worker Cache API 当前入口和数据中心边界尝试复用。更新书签但图标地址或图标来源未改变时不会清空已有 `icon_blob`。**聚合响应不下发 `icon_blob`（该字段为 `null`），而以 `icon_cached` 表示 D1 中是否已有持久化缓存**；首页据此取得图标：已有 `icon_blob` 时使用内嵌 data URI，普通 HTTP(S) 图标在缺少本地副本时读取 `/api/icon/:id` 当前响应并仅用于当前渲染，不再写入浏览器 Cache Storage；失败时回退到保存的原始 HTTP(S) 图标 URL。HTTP(S) 分类图片使用 `/api/category-icon/:id?v=...`，data URI、文字和表情分类图标直接渲染；一级标题、二级标签、搜索分组和折叠导航复用相同解析与图片失败回退规则。
 
-前端普通渲染普通 HTTP(S) 书签图标时应读取聚合数据中的 `icon_cached` 轻量标志，不应假设聚合响应携带二进制 `icon_blob`；`/api/icon/:id` 与 `/api/category-icon/:id` 的客户端响应统一 `no-store`，公开复用只发生在 Worker edge cache。旧版 `cf-navs-bookmark-icons-v1` 会在新本地缓存初始化时清理；原始外站图标仍可按大小和响应头写入新的本地优化缓存。后台列表仍可把 `/api/icon/:id` 作为兼容预览入口——对私密对象需要附带 `GET /api/icon-access` 签出的 `key` 才能得到真实图标，不带 `key` 时只返回兜底图标。当前首页的 Iconify 展示通过 `/api/iconify/:set/:name.svg` 同源代理；标准 `https://api.iconify.design/*.svg` 仅作为规范化存储值和兼容外部资源路径保留。
+前端普通渲染普通 HTTP(S) 书签图标时应读取聚合数据中的 `icon_cached` 轻量标志，不应假设聚合响应携带二进制 `icon_blob`；`/api/icon/:id` 与 `/api/category-icon/:id` 的客户端响应统一 `no-store`，Worker Cache API 仅在自定义域名/route 部署可能复用公开正文，`workers.dev` 不生效，缓存按数据中心隔离且不保证命中。旧版 `cf-navs-bookmark-icons-v1` 会在新本地缓存初始化时清理；原始外站图标仍可按大小和响应头写入新的本地优化缓存。后台列表仍可把 `/api/icon/:id` 作为兼容预览入口——对私密对象需要附带 `GET /api/icon-access` 签出的 `key` 才能得到真实图标，不带 `key` 时只返回兜底图标。当前首页的 Iconify 展示通过 `/api/iconify/:set/:name.svg` 同源代理；标准 `https://api.iconify.design/*.svg` 仅作为规范化存储值和兼容外部资源路径保留。
 
-HTTP(S) 图标抓取成功后，代理会直接返回图片字节并写入 Cloudflare edge cache；只有书签图标需要写入 `bookmarks.icon_blob` 时才生成 base64 data URI，避免 Iconify 预览和分类图标在 Worker 内部做不必要的 base64 编解码。
+HTTP(S) 图标抓取成功后，代理会直接返回图片字节，并按既有响应策略尝试写入 Worker Cache API；该缓存受自定义域名/route 入口与数据中心局部限制（`workers.dev` 不生效，也不保证命中）。只有书签图标需要写入 `bookmarks.icon_blob` 时才生成 base64 data URI，避免 Iconify 预览和分类图标在 Worker 内部做不必要的 base64 编解码。
 
 公开聚合、后台聚合、书签列表和图标详情等读取路径默认直接执行查询，冷启动不额外读库。如果遇到旧库缺列错误，后端会以修复模式幂等重跑全部迁移步骤并重试当前查询。
 
@@ -302,7 +302,7 @@ HTTP(S) 图标抓取成功后，代理会直接返回图片字节并写入 Cloud
 | `custom_css` | `string` | 长度 ≤ 65536 码位 | PUT 非字符串或超长拒绝；不做内容清洗 | `''` |
 | `custom_js` | `string` | 长度 ≤ 65536 码位 | PUT 非字符串或超长拒绝；不做内容清洗 | `''` |
 | `image_host_url` | `string` | 长度 ≤ 2048 码位 | PUT 非字符串或超长拒绝；不校验 URL 语法 | `''` |
-| `search_engine` | `SearchEngineSetting` | 服务端不限引擎数量，也不限 `url_template` 形态 | PUT 只要求顶层是非数组对象，不校验 `engines` 元素与 `{q}` 占位符；读取不归一化 | Google 与 Bing 两条，见 `DEFAULT_SETTINGS.search_engine` |
+| `search_engine` | `SearchEngineSetting` | `current` 为字符串；每个引擎 `name` 非空且 ≤ 100 码位、`icon` ≤ 2048 码位、`url_template` ≤ 2048 码位并包含 `{q}`；引擎数量不限制 | PUT 校验对象、`current` 字符串、`engines` 数组和各引擎字段类型/约束；超长按统一长度错误返回。读取时遇到结构、字段或长度非法的旧值，整项回退默认搜索引擎 | Google 与 Bing 两条，见 `DEFAULT_SETTINGS.search_engine` |
 | `card_size` | `CardSizeSetting` | `width` 40–400、`height` 0–300，整数 | PUT 与读取都过 `normalizeCardSizeSetting`：非对象按空对象，非有限数回落默认，有限数四舍五入后钳制。`width` 下限 2026-09-04 由 44 降到 40（PROB-28 / #13），低于 44 px 时点击区域小于触控推荐尺寸，属已知取舍。**2026-09-05 实测**：桌面详情卡在 ≤68 px 时标题与描述的可用宽度为 0（只显示图标），标题约需 120 px 才完整显示；移动端由 `INFO_CARD_MOBILE_SAFE_MIN_TRACK_WIDTH = 150` 兜住，不受该值影响 | `{ width: 160, height: 60 }` |
 | `card_style` | `CardStyle` | `'info'` / `'icon'` | PUT 集合外拒绝 | `'info'` |
 | `card_icon_size` | `number` | 40–100，整数 | PUT 与读取都过 `normalizeCardIconSize`，规则同 `card_size` | `60` |

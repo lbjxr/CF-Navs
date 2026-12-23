@@ -197,7 +197,7 @@ simple-icons:github
 https://icon-sets.iconify.design/mdi/home/
 ```
 
-新增/编辑弹窗、后台预览和首页已保存的 Iconify 图标都应走同源 `/api/iconify/*` 代理，公开正文可由 Worker edge cache 复用。Service Worker 只缓存可读且不超过 512KB 的跨域 Iconify 资源，不持久化 `opaque` 响应。
+新增/编辑弹窗、后台预览和首页已保存的 Iconify 图标都应走同源 `/api/iconify/*` 代理。Worker `caches.default` 在 Cloudflare 文档支持的自定义域名/route 入口上才可能复用公开正文；`workers.dev` 上无效，且它是数据中心本地缓存，不保证命中。Service Worker 只缓存可读且不超过 512KB 的跨域 Iconify 资源，不持久化 `opaque` 响应。
 
 ### 部署新版后图标行为仍旧
 
