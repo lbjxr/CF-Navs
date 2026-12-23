@@ -2,10 +2,11 @@ import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createSqliteD1 } from '../helpers/d1Sqlite'
 import { iconFixture } from '../helpers/iconFixture'
-import { createBookmark, getBookmarkIconData, setIconBlob, updateBookmark } from '../../worker/lib/db/bookmarks'
+import { createBookmark, deleteBookmark, getBookmarkIconData, setIconBlob, updateBookmark } from '../../worker/lib/db/bookmarks'
 import { ensureSchema } from '../../worker/lib/db/schema'
 import { BOOKMARK_ICON_TRIGGERS, INITIALIZE_ICON_DATASET_SQL } from '../../worker/lib/db/iconSchema'
-import { importData } from '../../worker/lib/db/import'
+import { getMergeImportState, importData } from '../../worker/lib/db/import'
+import { mergeImportData } from '../../worker/lib/db/importMerge'
 
 const schema = readFileSync(new URL('../../schema.sql', import.meta.url), 'utf8')
 const open: ReturnType<typeof createSqliteD1>[] = []
@@ -115,6 +116,24 @@ describe('bookmark image version database boundary', () => {
     const epoch = current.dataset_epoch
     await expect(importData(db, { ...data, bookmarks: [data.bookmarks[0], data.bookmarks[0]] })).rejects.toThrow()
     expect((await getBookmarkIconData(db, id))!.dataset_epoch).toBe(epoch)
+  })
+
+  it('never reuses deleted IDs during append merge or accepts their delayed private image writes', async () => {
+    const { db, sqlite } = await seeded()
+    const deleted = (await createBookmark(db, { category_id: 1, title: 'Private', url: 'https://example.com/private', icon: 'https://example.com/a.svg', is_private: true }))!
+    const old = (await getBookmarkIconData(db, deleted.id))!
+    await deleteBookmark(db, deleted.id)
+    sqlite.exec("INSERT INTO categories(id,title,sort,created_at) VALUES(2,'Deleted root',0,1); DELETE FROM categories WHERE id=2")
+    const state = await getMergeImportState(db)
+    const merged = mergeImportData(state, {
+      categories: [{ id: 99, parent_id: null, title: 'Public root', icon: null, sort: 0, created_at: 1 }],
+      bookmarks: [{ ...deleted, id: 99, category_id: 99, title: 'Public replacement', is_private: false }],
+    })
+    await importData(db, merged.payload, undefined, state.versionRaw)
+    expect(await setIconBlob(db, deleted.id, iconFixture().dataUri, old)).toBe(false)
+    expect(merged.payload.bookmarks[0].id).toBeGreaterThan(deleted.id)
+    expect(merged.payload.categories[0].id).toBeGreaterThan(2)
+    expect((await getBookmarkIconData(db, merged.payload.bookmarks[0].id))!.dataset_epoch).toBe(old.dataset_epoch)
   })
 
   it('migrates old schema idempotently without reading image bodies', async () => {

@@ -113,6 +113,24 @@ describe('worker settings data helpers', () => {
     expect(settings.backgrounds.dark).toEqual(settings.background)
   })
 
+  it('falls back to default search engines when persisted settings have invalid shape or bounds', () => {
+    const invalidSettings = [
+      null,
+      { current: 'Google', engines: {} },
+      { current: 1, engines: [] },
+      { current: 'Google', engines: [{ name: 'Google', icon: 7, url_template: 'https://google.test/?q={q}' }] },
+      { current: 'Google', engines: [{ name: '', icon: '', url_template: 'https://google.test/?q={q}' }] },
+      { current: 'Google', engines: [{ name: 'Google', icon: '', url_template: 'https://google.test/' }] },
+      { current: 'Google', engines: [{ name: 'x'.repeat(101), icon: '', url_template: 'https://google.test/?q={q}' }] },
+      { current: 'Google', engines: [{ name: 'Google', icon: 'x'.repeat(2049), url_template: 'https://google.test/?q={q}' }] },
+      { current: 'Google', engines: [{ name: 'Google', icon: '', url_template: 'x'.repeat(2049) + '{q}' }] },
+    ]
+    for (const search_engine of invalidSettings) {
+      expect(settingsFromRows([{ key: 'search_engine', value: JSON.stringify(search_engine) }]).search_engine)
+        .toEqual(DEFAULT_SETTINGS.search_engine)
+    }
+  })
+
   it('falls back from missing or invalid navigation settings', () => {
     expect(settingsFromRows([]).navigation).toEqual({ position: 'left', always_expanded: false, top_layout: 'scroll' })
     expect(settingsFromRows([

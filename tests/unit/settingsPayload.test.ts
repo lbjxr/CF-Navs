@@ -73,8 +73,26 @@ describe('settings patch validation', () => {
     for (const top_layout of [undefined, 'wrap', 'scroll', 'legacy']) {
       expect(findSettingsPayloadError({ navigation: { position: 'top', always_expanded: false, top_layout } })).toBeNull()
     }
-    expect(findSettingsPayloadError({ search_engine: {} })).toBeNull()
+    expect(findSettingsPayloadError({ search_engine: { current: '', engines: [] } })).toBeNull()
+    expect(findSettingsPayloadError({ search_engine: {} })).toBe('search_engine.current')
     expect(findSettingsPayloadError({ search_engine: [] })).toBe('search_engine')
+  })
+
+  it('validates search engine structure, non-empty names, and query templates', () => {
+    const valid = { current: 'Google', engines: [{ name: 'Google', icon: '', url_template: 'https://google.test/?q={q}' }] }
+    expect(findSettingsPayloadError({ search_engine: valid })).toBeNull()
+
+    const invalidCases: Array<[unknown, string]> = [
+      [{ current: 1, engines: [] }, 'search_engine.current'],
+      [{ current: 'Google', engines: {} }, 'search_engine.engines'],
+      [{ current: 'Google', engines: [null] }, 'search_engine.engines.0'],
+      [{ current: 'Google', engines: [{ name: '  ', icon: '', url_template: 'https://google.test/?q={q}' }] }, 'search_engine.engines.0.name'],
+      [{ current: 'Google', engines: [{ name: 'Google', icon: 1, url_template: 'https://google.test/?q={q}' }] }, 'search_engine.engines.0.icon'],
+      [{ current: 'Google', engines: [{ name: 'Google', icon: '', url_template: 'https://google.test/' }] }, 'search_engine.engines.0.url_template'],
+    ]
+    for (const [search_engine, error] of invalidCases) {
+      expect(findSettingsPayloadError({ search_engine })).toBe(error)
+    }
   })
 
   it('leaves normalization-owned and unknown fields under the existing contract', () => {

@@ -258,7 +258,7 @@ SESSION_TTL = "2592000"             # wrangler.toml 默认会话有效期（30�
 - CSS 压缩
 - 首页普通书签图标通过聚合数据的 `icon_cached` 轻量标志判断是否存在持久化缓存；聚合响应不携带 `icon_blob` 二进制。前端再按本地缓存、兼容代理或已保存的普通 HTTP(S) 图标 URL 取图；编辑弹窗先打开，再后台调用短超时刷新接口更新完整实体缓存，保存书签后也会显式刷新。首页图标接近视口后才设置 `src`，并继续使用原生懒加载与异步解码，降低首屏图标解码和请求压力。
 - 前台右上角主题按钮使用浏览器本地偏好快速切换亮暗模式，不触发 Worker 请求；新增/编辑书签弹窗默认收起文字图标配色和 Iconify 输入区，选中对应图标类型后才展开
-- SunPanel 导入会识别 Iconify 图标名和 icon-sets 页面链接，导入后保存为标准 Iconify URL 并标记 `icon_source: iconify`；当前首页、后台预览和编辑候选走同源 `/api/iconify/*` 代理，公开正文可由 Worker edge cache 复用。标准 `https://api.iconify.design/*.svg` 仍作为规范化存储值和兼容外部资源路径保留，Service Worker 对直接请求的可读跨域 Iconify 资源继续执行既有大小限制缓存。
+- SunPanel 导入会识别 Iconify 图标名和 icon-sets 页面链接，导入后保存为标准 Iconify URL 并标记 `icon_source: iconify`；当前首页、后台预览和编辑候选走同源 `/api/iconify/*` 代理，Worker Cache API 仅在受支持的自定义域名/route 入口可能复用公开正文，按数据中心隔离且不保证命中，`workers.dev` 上不生效。标准 `https://api.iconify.design/*.svg` 仍作为规范化存储值和兼容外部资源路径保留，Service Worker 对直接请求的可读跨域 Iconify 资源继续执行既有大小限制缓存。
 - 首页搜索预计算书签索引；普通浏览只挂载各一级分组的直属书签，二级内容按标签切换挂载；搜索结果分组使用 `content-visibility: auto` 降低离屏渲染成本
 - 顶部导航使用 `ResizeObserver` 合并更新溢出状态，箭头按约 70% 可视宽度滚动；左侧常显的手动收缩偏好仅保存在浏览器版本化 `localStorage` 键中
 - 登录态启动会先读取后台聚合本地快照，再用 `/api/data/version` 做远端确认；版本相同时不拉完整数据，版本变化、无快照、后台入口需要完整数据或首页管理操作需要回滚时，才使用 `/api/admin/data` 一次拉取分类、书签和完整设置，并从完整设置派生站点配置。后台直达路径恢复快照时不会提前解除启动遮罩
@@ -287,7 +287,7 @@ SESSION_TTL = "2592000"             # wrangler.toml 默认会话有效期（30�
 - 分类新增用 `INSERT ... SELECT ... RETURNING` 在目标父级作用域计算末尾排序；分类更新先读取当前父级和子分类状态，再用 `UPDATE ... RETURNING` 完成合法移动。书签新增仍在单条语句中判断分类是否存在；书签更新在 SQL 内只于图标变化时清空 `icon_blob`
 - 分类删除先查询子分类数量执行保护，无子分类时再按删除语句 `changes` 判断目标是否存在，并显式删除直属书签
 - schema 迁移版本化（`settings.schema_version` + 有序幂等步骤，每 isolate 一次、版本最新时只读一行不跑 DDL）；公开聚合、后台聚合、书签列表和图标详情等读取路径不做预检，仅在旧库缺列错误时修复式迁移并重试一次
-- `/api/icon/:id`、`/api/category-icon/:id` 与 `/api/iconify/:set/:name.svg` 统一提供图标代理能力，普通书签图标 cache miss 时一次 D1 查询同时读取地址和 `icon_blob`；外站抓取成功后直接返回图片字节。首页普通书签卡片不从聚合响应读取 `icon_blob`，而根据 `icon_cached` 选择本地缓存、已保存的 HTTP(S) 图标 URL 或兼容路径；Iconify 图标和 icon-sets 页面链接不写 `icon_blob`，后台预览通过稳定 `/api/iconify/*` 共享 edge cache，首页展示复用浏览器 HTTP 缓存的 Iconify SVG；Service Worker 不缓存跨域 `opaque` 图标响应，普通 HTTP(S) 书签图标代理抓取失败时按现有临时 SVG fallback 规则处理。
+- `/api/icon/:id`、`/api/category-icon/:id` 与 `/api/iconify/:set/:name.svg` 统一提供图标代理能力，普通书签图标 cache miss 时一次 D1 查询同时读取地址和 `icon_blob`；外站抓取成功后直接返回图片字节。首页普通书签卡片不从聚合响应读取 `icon_blob`，而根据 `icon_cached` 选择本地缓存、已保存的 HTTP(S) 图标 URL 或兼容路径；Iconify 图标和 icon-sets 页面链接不写 `icon_blob`，后台预览通过稳定 `/api/iconify/*` Worker Cache API 路径尝试复用正文；该 Worker Cache API 仅在受支持的自定义域名/route 入口生效且按数据中心隔离，不适用于 `workers.dev`，不保证命中。首页展示复用浏览器 HTTP 缓存的 Iconify SVG；Service Worker 不缓存跨域 `opaque` 图标响应，普通 HTTP(S) 书签图标代理抓取失败时按现有临时 SVG fallback 规则处理。
 - 静态资源 CDN
 
 ### 网络

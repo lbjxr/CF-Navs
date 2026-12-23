@@ -92,6 +92,9 @@ describe('import payload validation', () => {
     })
     const oversized = validateImportPayload({ ...validPayload, settings: { custom_js: 'x'.repeat(65_537) } })
     expect(oversized).toEqual({ ok: false, message: 'custom_js exceeds the 65536 character limit' })
+    expect(validateImportPayload({ ...validPayload, settings: { search_engine: {
+      current: 'Google', engines: [{ name: 'x'.repeat(101), icon: '', url_template: 'https://search.test/?q={q}' }],
+    } } })).toEqual({ ok: false, message: 'search_engine.engines.0.name exceeds the 100 character limit' })
     expect(validateImportPayload({
       ...validPayload,
       settings: {

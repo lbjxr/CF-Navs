@@ -5,7 +5,7 @@ import { CATEGORY_LIST_SQL, PUBLIC_MODE_IS_ENABLED_SQL } from './sql'
 import { sortRowsByIds } from './sort'
 import { ensureSchema } from './schema'
 import { decodeVersionedIcon, iconContentRevision } from '../iconRevision'
-import { Mutation, chunkIds, placeholders, type MutationReceipt } from './mutation'
+import { Mutation, type MutationReceipt } from './mutation'
 
 // Mutation consumers immediately replace their local entity. Return its current
 // icon identity with the write, without a second query or a duplicate image body.
@@ -194,30 +194,17 @@ async function commitCategoryUpdate(
 
 async function getChildCounts(db: D1Database, ids: number[]): Promise<Map<number, number>> {
   if (ids.length === 0) return new Map()
-  const placeholders = ids.map(() => '?').join(', ')
   const { results } = await db
-    .prepare(`SELECT parent_id, COUNT(*) AS count FROM categories WHERE parent_id IN (${placeholders}) GROUP BY parent_id`)
-    .bind(...ids)
+    .prepare(`SELECT parent_id, COUNT(*) AS count FROM categories
+      WHERE parent_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))
+      GROUP BY parent_id`)
+    .bind(JSON.stringify(ids))
     .all<{ parent_id: number; count: number }>()
   return new Map((results ?? []).map((row) => [row.parent_id, Number(row.count)]))
 }
 
 export async function deleteCategory(db: D1Database, id: number, receipt?: MutationReceipt): Promise<boolean> {
-  await ensureSchema(db)
-  const childCounts = await getChildCounts(db, [id])
-  if ((childCounts.get(id) ?? 0) > 0) {
-    throw new CategoryConflictError('category has child categories')
-  }
-
-  // DELETE 不触发图标触发器：守卫放在最前，「删除前分类存在」才提升版本。
-  const [, categoryDelete] = await new Mutation(db)
-    .bump({ sql: 'EXISTS (SELECT 1 FROM categories WHERE id = ?)', params: [id] })
-    .add(
-      db.prepare('DELETE FROM bookmarks WHERE category_id = ?').bind(id),
-      db.prepare('DELETE FROM categories WHERE id = ?').bind(id),
-    )
-    .commit(receipt)
-  return (categoryDelete?.meta?.changes ?? 0) > 0
+  return (await batchDeleteCategories(db, [id], receipt)).deleted > 0
 }
 
 export async function batchDeleteCategories(
@@ -233,30 +220,23 @@ export async function batchDeleteCategories(
   const blockedId = unique.find((id) => (childCounts.get(id) ?? 0) > 0)
   if (blockedId != null) throw new CategoryConflictError(`category ${blockedId} has child categories`)
 
-  // 分块 `IN (...)`，每块：守卫版本写入（删除前有分类或直属书签才提升）→ 删书签 → 删分类。
-  const mutation = new Mutation(db)
-  const chunks = chunkIds(unique)
-  for (const chunk of chunks) {
-    const list = placeholders(chunk.length)
-    mutation
-      .bump({
-        sql: `(EXISTS (SELECT 1 FROM categories WHERE id IN (${list})) OR EXISTS (SELECT 1 FROM bookmarks WHERE category_id IN (${list})))`,
-        params: [...chunk, ...chunk],
-      })
-      .add(
-        db.prepare(`DELETE FROM bookmarks WHERE category_id IN (${list})`).bind(...chunk),
-        db.prepare(`DELETE FROM categories WHERE id IN (${list})`).bind(...chunk),
-      )
-  }
-  const results = await mutation.commit(receipt)
-  let deleted = 0
-  let deleted_bookmarks = 0
-  results.forEach((result, index) => {
-    const changes = result?.meta?.changes ?? 0
-    if (index % 2 === 0) deleted_bookmarks += changes
-    else deleted += changes
-  })
-  return { deleted, deleted_bookmarks }
+  const idsJson = JSON.stringify(unique)
+  const idSet = '(SELECT CAST(value AS INTEGER) FROM json_each(?))'
+  const childGuard = `NOT EXISTS (SELECT 1 FROM categories child WHERE child.parent_id IN ${idSet})`
+  // Capture the conflict and guard every write in the same transaction snapshot.
+  const [blocked, bookmarkDelete, categoryDelete] = await new Mutation(db)
+    .add(db.prepare(`SELECT parent_id FROM categories WHERE parent_id IN ${idSet} LIMIT 1`).bind(idsJson))
+    .bump({
+      sql: `(${childGuard} AND (EXISTS (SELECT 1 FROM categories WHERE id IN ${idSet}) OR EXISTS (SELECT 1 FROM bookmarks WHERE category_id IN ${idSet})))`,
+      params: [idsJson, idsJson, idsJson],
+    })
+    .add(
+      db.prepare(`DELETE FROM bookmarks WHERE category_id IN ${idSet} AND ${childGuard}`).bind(idsJson, idsJson),
+      db.prepare(`DELETE FROM categories WHERE id IN ${idSet} AND ${childGuard}`).bind(idsJson, idsJson),
+    )
+    .commit(receipt)
+  if (blocked.results?.length) throw new CategoryConflictError('category has child categories')
+  return { deleted: categoryDelete.meta?.changes ?? 0, deleted_bookmarks: bookmarkDelete.meta?.changes ?? 0 }
 }
 
 export async function sortCategories(db: D1Database, req: CategorySortReq, receipt?: MutationReceipt): Promise<void> {

@@ -1,7 +1,7 @@
 // 书签 CRUD、批量排序、图标数据读取与 icon_blob 写入
 
 import { type Bookmark, type BookmarkEditData, type BookmarkBatchMoveReq, type BookmarkUpsertReq } from '../../../shared/types'
-import { BOOKMARK_AGGREGATE_LIST_SQL, BOOKMARK_LIST_SQL, PUBLIC_MODE_IS_ENABLED_SQL } from './sql'
+import { BOOKMARK_AGGREGATE_LIST_SQL, PUBLIC_MODE_IS_ENABLED_SQL } from './sql'
 import { withSchemaRetry } from './schema'
 import { decodeVersionedIcon, iconContentRevision } from '../iconRevision'
 import { buildColumnUpdateChunks, runUpdateChunks, sortRowsByIds, type RowUpdateEntry } from './sort'
@@ -24,17 +24,6 @@ export async function getBookmarkForEdit(db: D1Database, id: number): Promise<Bo
  return await withSchemaRetry(db, () => db.prepare(
   'SELECT id, category_id, title, url, icon, icon_source, icon_background_color, description, description_mode, open_method, is_private FROM bookmarks WHERE id = ?'
  ).bind(id).first<BookmarkEditData>())
-}
-
-// 合并导入要用 importData 重建整张表，现有书签的 icon_blob 必须原样带过去，
-// 否则一次合并导入会清空全部已缓存图标——只有这条路径需要读正文。
-export async function listBookmarksWithIconBlobs(db: D1Database): Promise<Bookmark[]> {
- return await withSchemaRetry(db, async () => {
-  const { results } = await db
-   .prepare(BOOKMARK_LIST_SQL)
-   .all<Bookmark>()
-  return results ?? []
- })
 }
 
 export interface BookmarkIconData {

@@ -10,6 +10,8 @@ import {
   normalizeCardSizeSetting,
   normalizeCategoryDisplaySetting,
 } from '../../shared/settings'
+import { findSearchEngineSettingError } from './settingsPayload'
+import { findSettingsLengthError } from './settingsLimits'
 
 // Keep these defaults aligned with schema.sql seed settings.
 export const DEFAULT_SETTINGS: Settings = {
@@ -161,6 +163,9 @@ export function settingsFromRawMap(raw: Map<string, unknown>): Settings {
     }
   }
   for (const key of SETTINGS_KEYS) assignSetting(key)
+  if (findSearchEngineSettingError(out.search_engine) !== null || findSettingsLengthError({ search_engine: out.search_engine })) {
+    out.search_engine = structuredClone(DEFAULT_SETTINGS.search_engine)
+  }
   out.background_preset_id = normalizeBackgroundPresetId(out.background_preset_id)
   out.custom_accent_color = typeof out.custom_accent_color === 'string' ? out.custom_accent_color.trim() : ''
   out.custom_dark_accent_color = typeof out.custom_dark_accent_color === 'string' ? out.custom_dark_accent_color.trim() : ''

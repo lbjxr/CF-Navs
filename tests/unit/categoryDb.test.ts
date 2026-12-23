@@ -132,6 +132,15 @@ describe('category database hierarchy rules', () => {
     expect(fake.batchCalls).toBe(0)
   })
 
+  it('puts the no-children condition on the category DELETE itself', async () => {
+    const fake = createDb(() => ({ all: () => [] }))
+
+    await expect(deleteCategory(fake.db, 1)).resolves.toBe(true)
+    const deletion = fake.prepared.find((entry) => entry.sql.startsWith('DELETE FROM categories'))!
+    expect(deletion.sql).toContain('NOT EXISTS (SELECT 1 FROM categories child WHERE child.parent_id IN')
+    expect(deletion.params.map((value) => JSON.parse(String(value)))).toEqual([[1], [1]])
+  })
+
   it('preserves the existing parent when legacy update payloads omit parent_id', async () => {
     const fake = createDb((sql) => ({
       first: () => {
@@ -275,5 +284,14 @@ describe('category database hierarchy rules', () => {
 
     await expect(batchDeleteCategories(fake.db, [1, 2])).rejects.toBeInstanceOf(CategoryConflictError)
     expect(fake.batchCalls).toBe(0)
+  })
+
+  it('uses bounded JSON parameters for large batch category deletes', async () => {
+    const fake = createDb(() => ({ all: () => [] }))
+    await batchDeleteCategories(fake.db, Array.from({ length: 500 }, (_, index) => index + 1))
+
+    const mutationStatements = fake.prepared.filter(({ sql }) => sql.includes('json_each') || sql.includes('DELETE FROM'))
+    expect(mutationStatements.length).toBeGreaterThan(0)
+    expect(mutationStatements.some(({ sql, params }) => sql.includes('json_each') && params.length <= 3)).toBe(true)
   })
 })

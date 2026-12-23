@@ -22,7 +22,7 @@ CF-Navs 支持多种图标来源：
 - `GET /api/category-icon/:id`
 - `GET /api/iconify/:set/:name.svg`
 
-- `/api/icon/:id` 与 `/api/category-icon/:id` 主要保留为后台预览、兼容和兜底代理。匿名请求用一次 D1 往返同时读当前可见性 gate 与站点公开模式（同一语句里的标量子查询），然后才优先读取 Cloudflare edge cache；公开模式关闭时匿名请求与「对象不可见」返回完全相同的无身份兜底，私有站点不泄露图标、标题前缀与 id 存在性。Worker 将公开 edge 响应写入 `caches.default`，但返回浏览器前统一改成 `Cache-Control: no-store`，避免共享域名的 Zone Browser Cache TTL 覆盖 `max-age=0` 后在客户端保存可撤回图标。分类图标与 Iconify 预览同样区分失败类型：永久缺失可短时使用 edge fallback，超时/网络错误/429/5xx 等瞬时失败返回 `no-store`，避免浏览器、edge 或 Service Worker 把临时文字图标钉住。
+- `/api/icon/:id` 与 `/api/category-icon/:id` 主要保留为后台预览、兼容和兜底代理。匿名请求用一次 D1 往返同时读当前可见性 gate 与站点公开模式（同一语句里的标量子查询），然后才尝试读取 Cloudflare Worker Cache API；公开模式关闭时匿名请求与「对象不可见」返回完全相同的无身份兜底，私有站点不泄露图标、标题前缀与 id 存在性。Worker 在受支持的自定义域名/route 入口上将可缓存公开响应写入 `caches.default`，但返回浏览器前统一改成 `Cache-Control: no-store`，避免共享域名的 Zone Browser Cache TTL 覆盖 `max-age=0` 后在客户端保存可撤回图标。`workers.dev` 上这些 Cache API 操作不生效；其他入口也是按数据中心隔离且不保证命中。分类图标与 Iconify 预览同样区分失败类型：永久缺失可短时尝试 edge fallback，超时/网络错误/429/5xx 等瞬时失败返回 `no-store`，避免浏览器、edge 或 Service Worker 把临时文字图标钉住。
 - 本地图标库：每个对象一条，版本为去掉 `key` 的代理 URL；无总量上限 / LRU，单图 > 512 KiB 不落盘，配额满退回内存；全局 `icon_epoch` 变化时清理已不存在的对象，登出只删私密条目。
 
 图标相关 worker 逻辑按职责拆分：
@@ -55,7 +55,7 @@ https://api.iconify.design/{set}/{name}.svg
 - `@iconify-icons/*`
 - `https://icon-sets.iconify.design/...`
 
-新增/编辑弹窗、后台预览和首页展示都会使用同源 `/api/iconify/*` 代理，便于 Cloudflare edge cache 复用同一份图标资源；标准 `https://api.iconify.design/*.svg` 仍作为规范化存储值和兼容外部资源路径保留。Service Worker 只对直接请求的、可读且不超过 512KB 的跨域 Iconify 资源按既有策略缓存，不持久化 `opaque` 响应。代理路径里的图标名做百分号解码，解码失败（畸形编码）按无效输入返回 HTTP 400 的纯文本兜底，不再以服务端错误的形式暴露。
+新增/编辑弹窗、后台预览和首页展示都会使用同源 `/api/iconify/*` 代理。Worker Cache API 仅在受支持的自定义域名/route 入口可能复用正文，按数据中心隔离且不保证命中，`workers.dev` 上不生效；标准 `https://api.iconify.design/*.svg` 仍作为规范化存储值和兼容外部资源路径保留。Service Worker 只对直接请求的、可读且不超过 512KB 的跨域 Iconify 资源按既有策略缓存，不持久化 `opaque` 响应。代理路径里的图标名做百分号解码，解码失败（畸形编码）按无效输入返回 HTTP 400 的纯文本兜底，不再以服务端错误的形式暴露。
 
 ## 首页设置预览与访问分析
 
@@ -75,7 +75,7 @@ https://api.iconify.design/{set}/{name}.svg
 
 ## 浏览器书签导入
 
-标准 Netscape Bookmark HTML 在浏览器内转换为共享 `ImportReq`。只导入 HTTP(S) 链接，仅忽略已知的书签栏/其他书签导出容器；普通第一层文件夹保留为一级分类，第二层映射为二级分类，更深路径使用 `›` 压平进二级标题。合并模式按规范化完整路径匹配分类。Worker 对覆盖和合并结果统一执行分类 ID 重映射，先写一级、再写二级、最后写书签，同时重写 `parent_id` 和 `category_id`，整个 D1 batch 不会留下半次导入状态。
+标准 Netscape Bookmark HTML 在浏览器内转换为共享 `ImportReq`。只导入 HTTP(S) 链接，普通第一层文件夹保留为一级分类，第二层映射为二级分类，更深路径用 `›` 压平。replace 模式重建并重映射分类；merge 模式按规范化完整路径复用分类，只追加新分类及书签，不读取旧图标正文，也不重新编号已有记录。轻量合并状态与原始 data_version 同批读取；写入在同一 D1 batch 中核对版本并追加，过期则返回冲突且无部分写入。旧图片、点击数、dataset_epoch 保留，新增图标由既有触发器更新 icon_epoch。
 
 `POST /api/import` 的请求体上限独立于其它 JSON 接口：32 MB（`MAX_IMPORT_BODY_BYTES`），其它接口 4 MB（`MAX_JSON_BODY_BYTES`）。导入的 `settings` 走与 `PUT /api/settings` 同一套类型与长度校验（`findSettingsPayloadError` / `findSettingsLengthError`），非法时返回 `code=1002` 并在 msg 中点名出问题的字段。导入保留书签 `click_count`，但不导入 `icon_revision` / `icon_write_epoch`：内容版本只认证本服务识别过的图片字节，备份方无法凭它伪造一份已认证的正文版本。
 
@@ -155,16 +155,16 @@ GET /api/admin/data
 
 Worker 和前端共同承担缓存：
 
-- `/api/config` 和 `/api/public/data` 使用短 TTL edge cache。
+- `/api/config` 和 `/api/public/data` 使用短 TTL Worker Cache API 条目；显式 Cache API 是数据中心本地，`workers.dev` 不生效，且不能保证跨中心或每次命中。
 - `/api/data/version` 始终 `no-store`，只读取轻量版本号和公开模式信息。
-- 前端已有本地快照时优先请求 `/api/data/version`；版本不同才发送完整聚合请求。匿名公开聚合请求带上刚确认的版本（`/api/public/data?v=<version>`），服务端按版本键命中 edge cache、忽略匿名请求的 no-cache 指令，跨设备可见性由版本换键保证；后台聚合 `/api/admin/data` 每次直读 D1。
+- 前端已有本地快照时优先请求 `/api/data/version`；版本不同才发送完整聚合请求。匿名公开聚合请求带上刚确认的版本（`/api/public/data?v=<version>`），服务端按版本键尝试命中 Worker Cache API、忽略匿名请求的 no-cache 指令，跨设备可见性由版本换键保证；缓存仅为数据中心本地优化；后台聚合 `/api/admin/data` 每次直读 D1。
 - 设置保存、数据导入和管理端写入会主动失效相关缓存。
 - `/assets/*` 构建产物设置一年 immutable 缓存。
 - HTML 和 `sw.js` 使用 no-cache 重验证。
 - Service Worker 预缓存 `/index.html` 作为离线导航回退。
-- Service Worker 只对构建资源采用 cache-first；`/api/category-icon/*` network-only，由 Worker 的可见性闸门与 edge cache 处理；跨域 Iconify SVG 可按现有策略缓存；同源 `/api/icon/*` 与 `/api/iconify/*` 不写入 Cache Storage，跨域 `opaque` 响应也不缓存。
+- Service Worker 只对构建资源采用 cache-first；`/api/category-icon/*` network-only，由 Worker 的可见性闸门与 Worker Cache API 处理（受支持入口上按数据中心局部尝试）；跨域 Iconify SVG 可按现有策略缓存；同源 `/api/icon/*` 与 `/api/iconify/*` 不写入 Cache Storage，跨域 `opaque` 响应也不缓存。
 
-- 对象图标响应现在统一 `no-store`，因此首页 `fetchAndCacheBookmarkIconUrl()` 不会把 `/api/icon/*` 真实正文持久化到浏览器对象图标缓存；Edge 复用只发生在 Worker 的 `caches.default`。当前本地优化缓存名为 `cf-navs-bookmark-icons-v2`，旧 `v1` 只在迁移时清理。Iconify 直连资源和原始外站图标仍可按各自策略使用浏览器/Service Worker 或本地优化缓存。
+- 对象图标响应现在统一 `no-store`，因此首页 `fetchAndCacheBookmarkIconUrl()` 不会把 `/api/icon/*` 真实正文持久化到浏览器对象图标缓存；Worker Cache API 仅在受支持的自定义域名/route 入口尝试复用，`workers.dev` 不生效且缓存按数据中心隔离。当前本地优化缓存名为 `cf-navs-bookmark-icons-v2`，旧 `v1` 只在迁移时清理。Iconify 直连资源和原始外站图标仍可按各自策略使用浏览器/Service Worker 或本地优化缓存。
 
 - 部署新版后，如果浏览器仍使用旧逻辑，可以强制刷新一次页面，让新版 Service Worker 接管。
 

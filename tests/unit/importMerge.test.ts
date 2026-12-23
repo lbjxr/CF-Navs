@@ -26,8 +26,8 @@ describe('merge import data', () => {
         { id: 6, parent_id: 4, title: 'Frontend', icon: null, sort: 0, created_at: 1 },
         { id: 7, parent_id: 5, title: 'Frontend', icon: null, sort: 0, created_at: 1 },
       ],
-      bookmarks: [],
-      settings: null,
+      bookmarkMaxId: 0,
+      bookmarkMaxSortByCategory: [{ category_id: 6, max_sort: 0 }],
     }, {
       categories: [
         { id: 1, parent_id: null, title: 'work', icon: null, sort: 0, created_at: 1 },
@@ -41,10 +41,14 @@ describe('merge import data', () => {
 
     expect(result.reusedCategories).toBe(2)
     expect(result.createdCategories).toBe(2)
-    expect(result.payload.categories.find((category) => category.title === 'New Root')).toMatchObject({ id: 8, parent_id: null })
-    expect(result.payload.categories.find((category) => category.id === 9)).toMatchObject({ title: 'Frontend', parent_id: 8 })
-    expect(result.payload.bookmarks.map((item) => item.category_id)).toEqual([6, 9])
-    expect(result.payload.settings).toBeUndefined()
+    expect(result.payload.categories).toEqual([
+      { id: 8, parent_id: null, title: 'New Root', icon: null, sort: 2, created_at: 1 },
+      { id: 9, parent_id: 8, title: 'Frontend', icon: null, sort: 0, created_at: 1 },
+    ])
+    expect(result.payload.bookmarks.map((item) => [item.id, item.category_id, item.title])).toEqual([
+      [1, 6, 'ExistingPath'],
+      [2, 9, 'NewPath'],
+    ])
   })
 
   it('processes sorted roots before sorted children and keeps incoming bookmark order', () => {
@@ -55,8 +59,8 @@ describe('merge import data', () => {
           { id: 10, parent_id: null, title: ' Root ', icon: 'original', sort: 3, created_at: 1 },
           { id: 11, parent_id: 10, title: 'Existing Child', icon: null, sort: 6, created_at: 1 },
         ],
-        bookmarks: [bookmark(20, 10, 'Existing')],
-        settings: null,
+        bookmarkMaxId: 20,
+        bookmarkMaxSortByCategory: [{ category_id: 10, max_sort: 0 }],
       }
       const incoming = {
         categories: [
@@ -70,7 +74,7 @@ describe('merge import data', () => {
         ],
         bookmarks: [bookmark(1, 3, 'ChildFirst'), bookmark(2, 2, 'RootSecond'), bookmark(3, 6, 'Missing')],
       }
-      for (const rows of [current.categories, current.bookmarks, incoming.categories, incoming.bookmarks]) {
+      for (const rows of [current.categories, incoming.categories, incoming.bookmarks]) {
         rows.forEach(Object.freeze)
         Object.freeze(rows)
       }
@@ -80,13 +84,12 @@ describe('merge import data', () => {
       expect(result.reusedCategories).toBe(2)
       expect(result.skippedBookmarks).toBe(1)
       expect(result.payload.categories).toEqual([
-        ...current.categories,
         { ...incoming.categories[2], id: 12, sort: 4, created_at: 123456 },
         { ...incoming.categories[4], id: 13, sort: 5 },
         { ...incoming.categories[3], id: 14, parent_id: 12 },
         { ...incoming.categories[1], id: 15, parent_id: 12, sort: 1, created_at: 123456 },
       ])
-      expect(result.payload.bookmarks.slice(1)).toMatchObject([
+      expect(result.payload.bookmarks).toMatchObject([
         { id: 21, category_id: 15, title: 'ChildFirst', sort: 0 },
         { id: 22, category_id: 12, title: 'RootSecond', sort: 0 },
       ])
@@ -104,19 +107,15 @@ describe('merge import data', () => {
   ])('retains Math.max sort behavior for $sorts', ({ sorts, next }) => {
     const current = {
       categories: [{ id: 1, parent_id: null, title: 'Root', icon: null, sort: 0, created_at: 1 }],
-      bookmarks: [
-        ...sorts.map((sort, index) => ({ ...bookmark(index + 1, 1, `Existing${index}`), sort })),
-        { ...bookmark(99, 200, 'UnknownCategory'), sort: 1000 },
-      ],
-      settings: null,
+      bookmarkMaxId: 99,
+      bookmarkMaxSortByCategory: [{ category_id: 1, max_sort: Math.max(...sorts) }],
     }
     const result = mergeImportData(current, {
       categories: [{ id: 8, parent_id: null, title: 'Root', icon: null, sort: 0, created_at: 1 }],
       bookmarks: [bookmark(1, 8, 'First'), bookmark(2, 8, 'Second')],
     })
-    expect(result.payload.bookmarks.slice(-2).map((item) => item.sort)).toEqual([next, next + 1])
-    expect(result.payload.bookmarks.slice(-2).map((item) => item.id)).toEqual([100, 101])
-    expect(result.payload.bookmarks[sorts.length]).toEqual(current.bookmarks[sorts.length])
+    expect(result.payload.bookmarks.map((item) => item.sort)).toEqual([next, next + 1])
+    expect(result.payload.bookmarks.map((item) => item.id)).toEqual([100, 101])
   })
 
   it('merges existing bookmark sets beyond the function argument limit', () => {
@@ -124,10 +123,10 @@ describe('merge import data', () => {
     const categories = [{ id: 1, parent_id: null, title: 'Root', icon: null, sort: 0, created_at: 1 }]
     const result = mergeImportData({
       categories,
-      bookmarks: Array.from({ length: count }, (_, index) => ({ ...bookmark(index + 1, 1, 'Existing'), sort: index })),
-      settings: null,
+      bookmarkMaxId: count,
+      bookmarkMaxSortByCategory: [{ category_id: 1, max_sort: count - 1 }],
     }, { categories, bookmarks: [bookmark(1, 1, 'New')] })
-    expect(result.payload.bookmarks).toHaveLength(count + 1)
-    expect(result.payload.bookmarks.at(-1)).toMatchObject({ id: count + 1, category_id: 1, sort: count })
+    expect(result.payload.bookmarks).toHaveLength(1)
+    expect(result.payload.bookmarks[0]).toMatchObject({ id: count + 1, category_id: 1, sort: count })
   })
 })

@@ -186,6 +186,37 @@ describe('browser bookmark sync', () => {
     expect(receipt.data_version).toBeNull()
   })
 
+  it('guards each browser-sync insert against a concurrent same-category URL', async () => {
+    const { db, inserts } = createBrowserSyncDb()
+    const result = await syncBrowserBookmarks(db, [{ title: 'A', url: 'https://a.example' }], undefined, 12)
+
+    expect(result).toMatchObject({ created: 1, skipped: 0 })
+    expect(inserts[0].sql).toContain('NOT EXISTS (SELECT 1 FROM bookmarks')
+    expect(inserts[0].sql).toContain('WHERE category_id = target.cid AND url = ?')
+    expect(inserts[0].params.at(-1)).toBe('https://a.example')
+  })
+
+  it('skips a URL already stored in the selected category in SQLite', async () => {
+    const instance = createSqliteD1(readFileSync(new URL('../../schema.sql', import.meta.url), 'utf8'))
+    try {
+      const { results: categories } = await instance.db.prepare(
+        "INSERT INTO categories (parent_id, title, sort, created_at) VALUES (NULL, 'Tools', 0, 1) RETURNING id",
+      ).all<{ id: number }>()
+      const categoryId = categories[0].id
+      instance.sqlite.prepare(
+        "INSERT INTO bookmarks (category_id, title, url, sort, created_at) VALUES (?, 'Existing', 'https://duplicate.example', 0, 1)",
+      ).run(categoryId)
+
+      const result = await syncBrowserBookmarks(instance.db, [
+        { title: 'Duplicate', url: 'https://duplicate.example' },
+      ], undefined, categoryId)
+      expect(result).toMatchObject({ category_id: categoryId, created: 0, skipped: 1 })
+      expect(instance.sqlite.prepare('SELECT COUNT(*) AS count FROM bookmarks WHERE category_id = ? AND url = ?').get(categoryId, 'https://duplicate.example')).toEqual({ count: 1 })
+    } finally {
+      instance.close()
+    }
+  })
+
   it('deduplicates URLs within the explicitly selected category only', async () => {
     const { db, inserts } = createBrowserSyncDb()
 

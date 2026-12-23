@@ -606,6 +606,54 @@ async function main() {
     check('导入应用了 settings.site_title', s?.site_title === '导入后的标题', s?.site_title)
   }
   {
+    const categories = Array.from({ length: 2000 }, (_, index) => ({
+      id: index + 1,
+      parent_id: index < 20 ? null : (index % 20) + 1,
+      title: `Scale category ${index}`,
+      icon: null,
+      sort: index,
+      created_at: 1,
+    }))
+    const bookmarks = Array.from({ length: 20000 }, (_, index) => ({
+      id: index + 1,
+      category_id: (index % 2000) + 1,
+      title: `Scale bookmark ${index}`,
+      url: `https://scale-${index}.example.test/${'x'.repeat(80)}`,
+      icon: null,
+      icon_source: null,
+      icon_background_color: null,
+      icon_blob: null,
+      description: 'd'.repeat(200),
+      open_method: 1,
+      sort: index,
+      created_at: 1,
+    }))
+    const body = JSON.stringify({ categories, bookmarks })
+    const startedAt = performance.now()
+    const r = await fetch(`${BASE}/api/import`, {
+      method: 'POST',
+      headers: { accept: 'application/json', 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body,
+    })
+    const text = await r.text()
+    let json = null
+    try { json = JSON.parse(text) } catch { json = null }
+    const elapsedMs = performance.now() - startedAt
+    check('maximum-size import succeeds under D1 30s query limit', json?.code === 0, `status=${r.status}`)
+    check('maximum-size request stays within 32 MB', Buffer.byteLength(body) <= 32 * 1024 * 1024, `bytes=${Buffer.byteLength(body)}`)
+    check('maximum-size import completes in under 25s', elapsedMs < 25_000, `elapsed=${elapsedMs.toFixed(0)}ms`)
+    const persisted = await call('/api/admin/data', { token })
+    check('maximum-size import persists 2000 / 20000 rows', persisted.json?.data?.categories?.length === 2000 && persisted.json?.data?.bookmarks?.length === 20000)
+    const merged = await call('/api/import', { method: 'POST', token, body: {
+      mode: 'merge',
+      categories: [{ id: 1, parent_id: null, title: 'Scale append root', icon: null, sort: 0, created_at: 1 }],
+      bookmarks: [{ ...bookmarks[0], id: 1, category_id: 1, title: 'Scale appended bookmark' }],
+    } })
+    check('append merge reads D1 sequence and succeeds', merged.json?.code === 0, JSON.stringify(merged.json?.msg))
+    check('append merge preserves existing rows', merged.json?.data?.data?.categories?.length === 2001 && merged.json?.data?.data?.bookmarks?.length === 20001)
+    check('append merge keeps the dataset identity', merged.json?.data?.data?.dataset_epoch === persisted.json?.data?.dataset_epoch)
+  }
+  {
     // 非法导入：书签引用不存在的分类 → 拒绝
     const bad = {
       categories: [{ id: 1, title: 'X', icon: '', sort: 0, created_at: Date.now() }],

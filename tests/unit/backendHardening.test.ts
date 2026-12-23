@@ -4,7 +4,8 @@ import { createSqliteD1 } from '../helpers/d1Sqlite'
 import { iconFixture } from '../helpers/iconFixture'
 import { MAX_ICON_REDIRECTS, fetchIcon } from '../../worker/lib/iconData'
 import { hashPassword, verifyPassword } from '../../worker/lib/crypto'
-import { listBookmarks, listBookmarksWithIconBlobs } from '../../worker/lib/db/bookmarks'
+import { listBookmarks } from '../../worker/lib/db/bookmarks'
+import { importData, getMergeImportState, ImportConflictError } from '../../worker/lib/db/import'
 import { resetJwtSecretCache } from '../../worker/lib/jwt'
 import { createSession } from '../../worker/lib/session'
 import { clearAllCachedSessions, validateSession } from '../../worker/middleware/auth'
@@ -112,23 +113,33 @@ describe('bookmark list icon bodies', () => {
     instance.sqlite.exec("INSERT INTO bookmarks(id,category_id,title,url,sort,created_at) VALUES(2,1,'B','https://b.example',1,1)")
     const light = await listBookmarks(instance.db)
     expect(light.map((bookmark) => [bookmark.id, bookmark.icon_blob, (bookmark as { icon_cached?: number }).icon_cached])).toEqual([[1, null, 1], [2, null, 0]])
-    const full = await listBookmarksWithIconBlobs(instance.db)
-    expect(full[0].icon_blob).toBe(iconFixture().dataUri)
   })
 
-  it('preserves cached icon bodies through a merge import that rebuilds the table', async () => {
+  it('appends merged rows without reading or rebuilding existing bookmark rows', async () => {
     const instance = database()
-    instance.sqlite.prepare("INSERT INTO bookmarks(id,category_id,title,url,icon_blob,sort,created_at) VALUES(1,1,'A','https://a.example',?,0,1)").run(iconFixture().dataUri)
+    instance.sqlite.prepare("INSERT INTO bookmarks(id,category_id,title,url,icon_blob,click_count,sort,created_at) VALUES(1,1,'A','https://a.example',?,7,0,1)").run(iconFixture().dataUri)
+    const state = await getMergeImportState(instance.db)
     const response = await dataRoutes.request('https://navs.example.test/import', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ mode: 'merge', categories: [{ id: 9, parent_id: null, title: 'New', icon: null, sort: 0, created_at: 1 }], bookmarks: [] }),
+      body: JSON.stringify({
+        mode: 'merge',
+        categories: [{ id: 9, parent_id: null, title: 'New', icon: null, sort: 0, created_at: 1 }],
+        bookmarks: [{ id: 2, category_id: 9, title: 'B', url: 'https://b.example', icon: null, sort: 0, created_at: 1 }],
+        settings: { site_title: 'Merge should ignore settings' },
+      }),
     }, { DB: instance.db } as Env)
     const body = await response.json() as { code: number; data_version?: string }
     expect(body.code).toBe(0)
     expect(body.data_version).toBeTruthy()
-    const blobs = instance.sqlite.prepare('SELECT icon_blob FROM bookmarks').all() as Array<{ icon_blob: string | null }>
-    expect(blobs).toEqual([{ icon_blob: iconFixture().dataUri }])
+    expect(state.bookmarkMaxId).toBe(1)
+    expect(state.bookmarkMaxSortByCategory).toEqual([{ category_id: 1, max_sort: 0 }])
+    const rows = instance.sqlite.prepare('SELECT icon_blob, click_count, title, id, category_id FROM bookmarks ORDER BY id').all()
+    expect(rows).toEqual([
+      { icon_blob: iconFixture().dataUri, click_count: 7, title: 'A', id: 1, category_id: 1 },
+      { icon_blob: null, click_count: 0, title: 'B', id: 2, category_id: 2 },
+    ])
+    expect(setting(instance, 'site_title')).toBe('CF-Navs')
   })
 
   it('accepts a valid import payload larger than the default 4 MB JSON body limit', async () => {
@@ -239,6 +250,30 @@ describe('login body validation', () => {
     }, env)
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({ code: 1002 })
+  })
+})
+
+describe('merge import conflict handling', () => {
+  it('does not bump data_version when a merge has no inserted rows or settings', async () => {
+    const instance = database()
+    instance.sqlite.prepare("INSERT INTO settings(key, value) VALUES('data_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify('stable-version'))
+    const receipt = { data_version: null }
+    await importData(instance.db, { categories: [], bookmarks: [] }, receipt, JSON.stringify('stable-version'))
+    expect(instance.sqlite.prepare("SELECT value FROM settings WHERE key = 'data_version'").get()).toEqual({ value: JSON.stringify('stable-version') })
+    expect(receipt.data_version).toBeNull()
+    expect(instance.sqlite.prepare("SELECT COUNT(*) AS n FROM settings WHERE key = 'import_merge_guard'").get()).toEqual({ n: 0 })
+  })
+
+  it('rejects a stale expected version without inserting rows', async () => {
+    const instance = database()
+    const receipt = { data_version: null }
+    await expect(importData(instance.db, {
+      categories: [{ id: 2, parent_id: null, title: 'New', icon: null, sort: 0, created_at: 1 }],
+      bookmarks: [{ id: 2, category_id: 2, title: 'B', url: 'https://b.example', icon: null, icon_source: null, icon_background_color: null, icon_blob: null, description: null, description_mode: null, open_method: 1, sort: 0, created_at: 1 }],
+    }, receipt, 'stale-version')).rejects.toBeInstanceOf(ImportConflictError)
+    expect(instance.sqlite.prepare('SELECT COUNT(*) AS n FROM bookmarks').get()).toEqual({ n: 0 })
+    expect(instance.sqlite.prepare('SELECT COUNT(*) AS n FROM categories WHERE id = 2').get()).toEqual({ n: 0 })
+    expect(receipt.data_version).toBeNull()
   })
 })
 

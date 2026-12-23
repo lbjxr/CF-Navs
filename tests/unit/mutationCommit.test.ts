@@ -12,7 +12,7 @@ import {
   sortBookmarks,
   updateBookmark,
 } from '../../worker/lib/db/bookmarks'
-import { batchDeleteCategories, createCategory, deleteCategory, updateCategory } from '../../worker/lib/db/categories'
+import { batchDeleteCategories, CategoryConflictError, createCategory, deleteCategory, updateCategory } from '../../worker/lib/db/categories'
 import { ensureBrowserSyncCategoryStatement } from '../../worker/lib/db/browserSync'
 import { importData } from '../../worker/lib/db/import'
 import { Mutation, commitMutation, createMutationReceipt } from '../../worker/lib/db/mutation'
@@ -118,6 +118,99 @@ describe('commitMutation: business write and data_version share one batch', () =
     expect(version(instance)).toBe(before)
     expect(receipt.data_version).toBeNull()
     expect(instance.sqlite.prepare('SELECT COUNT(*) AS n FROM categories WHERE id = 50').get()).toEqual({ n: 0 })
+  })
+
+  it('rejects a category delete when a child appears after the preflight check', async () => {
+    const instance = database()
+    instance.sqlite.exec("INSERT INTO bookmarks(id,category_id,title,url,sort,created_at) VALUES(1,1,'Bookmark','https://example.com',0,1)")
+    const originalBatch = instance.db.batch.bind(instance.db)
+    let injected = false
+    ;(instance.db as unknown as { batch: typeof instance.db.batch }).batch = async (statements) => {
+      if (!injected) {
+        injected = true
+        instance.sqlite.exec("INSERT INTO categories(id,parent_id,title,sort,created_at) VALUES(2,1,'Child',0,1)")
+      }
+      return originalBatch(statements)
+    }
+
+    await expect(deleteCategory(instance.db, 1)).rejects.toBeInstanceOf(CategoryConflictError)
+    expect(instance.sqlite.prepare('SELECT id FROM categories ORDER BY id').all()).toEqual([{ id: 1 }, { id: 2 }])
+    expect(instance.sqlite.prepare('SELECT id FROM bookmarks').all()).toEqual([{ id: 1 }])
+  })
+
+  it('rejects a batch category delete when a child appears after the preflight check', async () => {
+    const instance = database()
+    instance.sqlite.exec("INSERT INTO bookmarks(id,category_id,title,url,sort,created_at) VALUES(1,1,'Bookmark','https://example.com',0,1)")
+    const originalBatch = instance.db.batch.bind(instance.db)
+    let injected = false
+    ;(instance.db as unknown as { batch: typeof instance.db.batch }).batch = async (statements) => {
+      if (!injected) {
+        injected = true
+        instance.sqlite.exec("INSERT INTO categories(id,parent_id,title,sort,created_at) VALUES(2,1,'Child',0,1)")
+      }
+      return originalBatch(statements)
+    }
+
+    await expect(batchDeleteCategories(instance.db, [1])).rejects.toBeInstanceOf(CategoryConflictError)
+    expect(instance.sqlite.prepare('SELECT id FROM categories ORDER BY id').all()).toEqual([{ id: 1 }, { id: 2 }])
+    expect(instance.sqlite.prepare('SELECT id FROM bookmarks').all()).toEqual([{ id: 1 }])
+  })
+
+  it('rejects a batch category delete without partial writes when one selected root gains a child', async () => {
+    const instance = database()
+    instance.sqlite.exec("INSERT INTO categories(id,title,sort,created_at) VALUES(2,'Other',1,1)")
+    instance.sqlite.exec("INSERT INTO bookmarks(id,category_id,title,url,sort,created_at) VALUES(1,1,'A','https://a.example',0,1),(2,2,'B','https://b.example',0,1)")
+    const originalBatch = instance.db.batch.bind(instance.db)
+    let injected = false
+    ;(instance.db as unknown as { batch: typeof instance.db.batch }).batch = async (statements) => {
+      if (!injected) {
+        injected = true
+        instance.sqlite.exec("INSERT INTO categories(id,parent_id,title,sort,created_at) VALUES(3,1,'Child',0,1)")
+      }
+      return originalBatch(statements)
+    }
+
+    await expect(batchDeleteCategories(instance.db, [1, 2])).rejects.toBeInstanceOf(CategoryConflictError)
+    expect(instance.sqlite.prepare('SELECT id FROM categories ORDER BY id').all()).toEqual([{ id: 1 }, { id: 2 }, { id: 3 }])
+    expect(instance.sqlite.prepare('SELECT id FROM bookmarks ORDER BY id').all()).toEqual([{ id: 1 }, { id: 2 }])
+  })
+
+  it('reports a blocked batch from its transaction snapshot without sentinel inserts', async () => {
+    const instance = database()
+    const originalPrepare = instance.db.prepare.bind(instance.db)
+    const originalBatch = instance.db.batch.bind(instance.db)
+    const receipt = createMutationReceipt()
+    const before = version(instance)
+    instance.db.prepare = (sql) => {
+      if (/^\s*INSERT INTO categories/i.test(sql)) throw new Error('Deletion must not insert category sentinels')
+      return originalPrepare(sql)
+    }
+    instance.db.batch = async <T>(statements: D1PreparedStatement[]) => {
+      instance.sqlite.exec("INSERT INTO categories(id,parent_id,title,sort,created_at) VALUES(2,1,'Child',0,1)")
+      const results = await originalBatch<T>(statements)
+      instance.sqlite.exec('DELETE FROM categories WHERE id = 2')
+      return results
+    }
+    await expect(batchDeleteCategories(instance.db, [1], receipt)).rejects.toBeInstanceOf(CategoryConflictError)
+    expect(instance.sqlite.prepare('SELECT id FROM categories').all()).toEqual([{ id: 1 }])
+    expect(receipt.data_version).toBeNull()
+    expect(version(instance)).toBe(before)
+  })
+
+  it.each([101, 500])('deletes %i categories with D1-safe binding counts', async (count) => {
+    const instance = database()
+    for (let id = 2; id <= count; id++) instance.sqlite.prepare("INSERT INTO categories(id,title,sort,created_at) VALUES(?,'Root',0,1)").run(id)
+    const originalPrepare = instance.db.prepare.bind(instance.db)
+    instance.db.prepare = (sql) => {
+      const statement = originalPrepare(sql)
+      const bind = statement.bind.bind(statement)
+      statement.bind = (...values) => {
+        expect(values.length).toBeLessThanOrEqual(100)
+        return bind(...values)
+      }
+      return statement
+    }
+    expect(await batchDeleteCategories(instance.db, Array.from({ length: count }, (_, i) => i + 1))).toEqual({ deleted: count, deleted_bookmarks: 0 })
   })
 
   it('keeps category mutations, guards and counts consistent', async () => {
