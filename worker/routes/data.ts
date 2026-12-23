@@ -22,7 +22,7 @@ dataRoutes.post('/import', async (c) => {
     const merged = current ? mergeImportData(current, payload) : null
     const receipt = createMutationReceipt()
     const result = current
-      ? await importData(c.env.DB, { ...merged!.payload, settings: payload.settings }, receipt, current.versionRaw)
+      ? await importData(c.env.DB, merged!.payload, receipt, current.versionRaw)
       : await importData(c.env.DB, {
         categories: payload.categories,
         bookmarks: payload.bookmarks,
