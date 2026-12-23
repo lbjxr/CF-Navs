@@ -1,7 +1,7 @@
-import type { AdminData, Bookmark, Category, ImportReq } from '../../../shared/types'
+import type { Bookmark, Category, ImportReq } from '../../../shared/types'
 
 export interface MergeResult {
-  payload: Pick<ImportReq, 'categories' | 'bookmarks' | 'settings'>
+  payload: Pick<ImportReq, 'categories' | 'bookmarks'>
   createdCategories: number
   reusedCategories: number
   skippedBookmarks: number
@@ -16,22 +16,26 @@ function categoryPathKey(parentId: number | null, title: string): string {
 }
 
 export function mergeImportData(
-  current: AdminData,
+  current: {
+    categories: Category[]
+    bookmarkMaxId: number
+    bookmarkMaxSortByCategory: Array<{ category_id: number; max_sort: number }>
+  },
   incoming: Pick<ImportReq, 'categories' | 'bookmarks' | 'settings'>,
 ): MergeResult {
-  const categories = current.categories.map((category) => ({ ...category }))
-  const bookmarks = current.bookmarks.map((bookmark) => ({ ...bookmark }))
-  const byPath = new Map(categories.map((category) => [categoryPathKey(category.parent_id, category.title), category]))
+  const categories: Category[] = []
+  const bookmarks: Bookmark[] = []
+  const byPath = new Map(current.categories.map((category) => [categoryPathKey(category.parent_id, category.title), category]))
   const categoryMap = new Map<number, Category>()
   const nextSortByParent = new Map<string, number>()
   let nextCategoryId = 0
-  let nextBookmarkId = 0
+  let nextBookmarkId = current.bookmarkMaxId + 1
   let createdCategories = 0
   let reusedCategories = 0
   let skippedBookmarks = 0
   const now = Date.now()
 
-  for (const category of categories) {
+  for (const category of current.categories) {
     nextCategoryId = Math.max(nextCategoryId, category.id)
     const scope = String(category.parent_id ?? 'root')
     nextSortByParent.set(scope, Math.max(nextSortByParent.get(scope) ?? -1, category.sort))
@@ -73,15 +77,13 @@ export function mergeImportData(
     createdCategories += 1
   }
 
-  // 每个分类从 -1 起算，现有书签只扫描一次；未知分类不创建额外排序作用域。
-  const nextSortByCategory = new Map(categories.map((category) => [category.id, -1]))
-  for (const bookmark of bookmarks) {
-    nextBookmarkId = Math.max(nextBookmarkId, bookmark.id)
+  // Existing bookmark metadata is aggregated in D1; no existing icon blobs enter Worker memory.
+  const nextSortByCategory = new Map(current.categories.map((category) => [category.id, -1]))
+  for (const bookmark of current.bookmarkMaxSortByCategory) {
     if (!Number.isNaN(bookmark.category_id) && nextSortByCategory.has(bookmark.category_id)) {
-      nextSortByCategory.set(bookmark.category_id, Math.max(nextSortByCategory.get(bookmark.category_id)!, bookmark.sort))
+      nextSortByCategory.set(bookmark.category_id, Math.max(nextSortByCategory.get(bookmark.category_id)!, bookmark.max_sort))
     }
   }
-  nextBookmarkId += 1
 
   for (const incomingBookmark of incoming.bookmarks) {
     const category = categoryMap.get(incomingBookmark.category_id)

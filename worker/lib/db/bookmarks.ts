@@ -26,8 +26,7 @@ export async function getBookmarkForEdit(db: D1Database, id: number): Promise<Bo
  ).bind(id).first<BookmarkEditData>())
 }
 
-// 合并导入要用 importData 重建整张表，现有书签的 icon_blob 必须原样带过去，
-// 否则一次合并导入会清空全部已缓存图标——只有这条路径需要读正文。
+// Full records are only needed by callers that explicitly preserve raw fields.
 export async function listBookmarksWithIconBlobs(db: D1Database): Promise<Bookmark[]> {
  return await withSchemaRetry(db, async () => {
   const { results } = await db
@@ -36,6 +35,7 @@ export async function listBookmarksWithIconBlobs(db: D1Database): Promise<Bookma
   return results ?? []
  })
 }
+
 
 export interface BookmarkIconData {
  icon_revision: string | null
