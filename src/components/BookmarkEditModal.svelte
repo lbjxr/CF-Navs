@@ -138,19 +138,20 @@
     })
   })
 
-  async function loadDirectFavicon(url: string) {
+  async function loadDirectFavicon(url: string, autoSelect = true) {
     const requestId = ++directFaviconRequestId
     directFaviconUrl = url
     const iconAtStart = form.icon
     const iconSourceAtStart = form.icon_source
+    const hadIconAtStart = Boolean(iconAtStart.trim() || iconSourceAtStart)
     candidates = [getDirectLoadingCandidate(), ...candidates.filter((c) => c.source !== 'direct')]
     try {
       const result = await api.bookmarks.fetchFavicon(url)
       if (requestId !== directFaviconRequestId) return
       const directCandidate = getDirectCandidate(result.icon)
       candidates = [directCandidate, ...candidates.filter((c) => c.source !== 'direct')]
-      // 等待期间 URL 被修改或用户手动选了其它图标时只保留候选，不覆盖当前选择。
-      if (form.url.trim() === url && form.icon === iconAtStart && form.icon_source === iconSourceAtStart) {
+      // 自动获取不覆盖打开编辑弹窗时已经存在的图标；显式点击仍可替换。
+      if (autoSelect && !hadIconAtStart && form.url.trim() === url && form.icon === iconAtStart && form.icon_source === iconSourceAtStart) {
         selectCandidate(directCandidate)
       }
     } catch {
@@ -202,7 +203,7 @@
 
     // 图标获取不依赖标题查询：已有书签和已有标题也可按当前 URL 自动获取。
     const url = form.url.trim()
-    if (url) void loadDirectFavicon(url)
+    if (url) void loadDirectFavicon(url, false)
   }
 
   async function loadSiteTitle(url: string, requestId: number) {

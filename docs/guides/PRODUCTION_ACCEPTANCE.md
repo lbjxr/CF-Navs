@@ -166,6 +166,7 @@ S3 的已完成证据见 [变更记录](../../CHANGELOG.md#prob-13-自定义-js-
 - **清理结果属于测试结果**。场景全过但清理失败时报告「场景通过，清理失败」并以非零码退出，不报告完整通过。
 - 标准验收与性能审计在 `testSessions` 中记录本轮自建会话的清理数量、耗时和安全失败原因。删除本地登录状态或关闭浏览器不能代替服务端拒绝验证；单个会话失败时仍尝试剩余会话和资源清理。历史未登记会话的失效不在该结果内。
 - **密码轮换默认关闭**。`npm run regression:chrome` 原本会把管理员密码改成随机临时值再还原；进程在中途被打断时，临时密码只存在于内存里，管理员访问就永久丢失。现在需要 `REGRESSION_ALLOW_PASSWORD_ROTATION=1` 显式开启，跳过时那两条断言记为通过并在 `actual` 里标明 `skipped`。登出撤销的等价验证由 `accept:prod` 用只读方式覆盖，不需要动密码。
+- **D1 撤销迁移后的回滚不能直接切回旧 main**。develop 将新 logout tombstone 写入 D1 `session_revocations`，旧 main 只读 KV `revoked:*`；直接回滚会让仍未过期、且未被旧 KV 撤销的 token 重新可用。回滚前必须先部署同时读取 D1 的兼容版本，或轮换 JWT 签名密钥使全部旧 token 失效，再切回旧版本；随后用已登出的 token 验证受保护接口返回 401。无法完成其中一项时，继续运行 develop，不执行旧版本回滚。
 - 报告与日志在输出前过 `redactCredentials()`。不要把 `verify.local.json`、报告 JSON 或终端输出贴进 Issue 或提交信息。
 
 ## 7. 孤儿进程怎么清

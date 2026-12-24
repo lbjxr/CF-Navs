@@ -336,6 +336,33 @@ describe('BookmarkEditModal', () => {
     expect(onSubmit.mock.calls[0][0]).toMatchObject({ icon_source: 'logo_surf' })
   })
 
+  it('编辑已有书签时 URL 未变失焦不覆盖已保存图标', async () => {
+    fetchFavicon.mockResolvedValue({ icon: 'https://github.com/favicon.ico' })
+    const onSubmit = vi.fn()
+    render(BookmarkEditModal, {
+      props: {
+        open: true,
+        mode: 'edit',
+        value: {
+          id: 9,
+          title: 'GitHub',
+          url: 'https://github.com',
+          icon: '😀',
+          icon_source: 'custom',
+          category_id: 1,
+        },
+        categories: treeCategories,
+        onSubmit,
+      },
+    })
+
+    await fireEvent.blur(screen.getByPlaceholderText('https://example.com'))
+    await vi.waitFor(() => expect(fetchFavicon).toHaveBeenCalledTimes(1))
+    await fireEvent.submit(document.querySelector('form.modal-form')!)
+
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ icon: '😀', icon_source: 'custom' })
+  })
+
   it('修改链接后丢弃旧链接的自动获取图标响应', async () => {
     let resolveFavicon!: (value: { icon: string }) => void
     fetchFavicon.mockReturnValue(new Promise((resolve) => { resolveFavicon = resolve }))

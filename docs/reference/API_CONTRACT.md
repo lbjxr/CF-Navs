@@ -253,7 +253,7 @@ HTTP(S) 图标抓取成功后，代理会直接返回图片字节，并按既有
 
 公开聚合、后台聚合、书签列表和图标详情等读取路径默认直接执行查询，冷启动不额外读库。如果遇到旧库缺列错误，后端会以修复模式幂等重跑全部迁移步骤并重试当前查询。
 
-**Schema 版本。** 库内版本号存于 `settings` 表的内部键 `schema_version`（JSON 整数，不属于 `SETTINGS_KEYS`，不出现在设置读写与导入导出中；与安装标记 `installation_schema_version` 无关）。迁移是 `worker/lib/db/schema.ts` 中有序、幂等的 `SCHEMA_STEPS`，当前共 **5 步**（1 旧版缺列与排序索引；2 图标版本列、数据集代次与触发器；3 `click_rate_limits`；4 全局 `icon_epoch` 触发器；5 `error_report_rate_limits`），`ensureSchema` 每个 isolate 只运行一次：先读一行版本号，已是最新则不执行任何 DDL；否则按序执行缺失步骤，每步的 DDL 与版本写入同在一个 D1 batch，失败整步回滚、版本不前进。版本写入只升不降，并发迁移撞上「列已存在」时重算该步重试。没有版本行的旧库（含 v0.8.3）按版本 0 自动升级，无需手动操作；`/install` 建表后立即记录最新版本，手动执行 `schema.sql` 的库在首个写请求时记录。
+**Schema 版本。** 库内版本号存于 `settings` 表的内部键 `schema_version`（JSON 整数，不属于 `SETTINGS_KEYS`，不出现在设置读写与导入导出中；与安装标记 `installation_schema_version` 无关）。迁移是 `worker/lib/db/schema.ts` 中有序、幂等的 `SCHEMA_STEPS`，当前共 **6 步**（1 旧版缺列与排序索引；2 图标版本列、数据集代次与触发器；3 `click_rate_limits`；4 全局 `icon_epoch` 触发器；5 `error_report_rate_limits`；6 `session_revocations`、`install_rate_limits` 及三个 `reset_at` 过期索引），`ensureSchema` 每个 isolate 只运行一次：先读一行版本号，已是最新则不执行任何 DDL；否则按序执行缺失步骤，每步的 DDL 与版本写入同在一个 D1 batch，失败整步回滚、版本不前进。版本写入只升不降，并发迁移撞上「列已存在」时重算该步重试。没有版本行的旧库（含 v0.8.3）按版本 0 自动升级，无需手动操作；`/install` 建表后立即记录最新版本，手动执行 `schema.sql` 的库在首个写请求时记录。
 
 普通书签/分类代理的 `v` 必须包含聚合数据已有的 `icon_revision`，未知时回退至 `icon_write_epoch`。快照可能省略图片来源和正文，仅用来源、标题或网址不能区分“只换图”的新内容。已知 revision 不变时不因写入代次单独变化更换版本；版本计算在前端完成，不增加服务端查询或改变权限、no-store 与 SW 边界。
 
