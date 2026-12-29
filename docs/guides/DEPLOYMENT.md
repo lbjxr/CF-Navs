@@ -34,7 +34,7 @@
 
 此方式由仓库内的 [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml) 在推送后执行 `npm ci`、`npm run build`、`npm run setup:wrangler` 和 `wrangler deploy`，效果等价于在 CI 中运行 Wrangler CLI。它不替代 CI 的 lint、类型检查和单元测试，推送前仍需通过 L0。
 
-1. 在 GitHub 上 Fork 本仓库，并保留一个用于部署的分支（默认 `develop`；若你的 fork 以 `main` 为生产分支，见第 4 步）。
+1. 在 GitHub 上 Fork 本仓库，并以 `main` 作为正式生产部署分支；`develop` 仅用于维护者自己的测试/开发生产环境。
 2. 在目标 Cloudflare 账号创建资源（从已有 Workers Builds 部署迁移时可跳过，资源会被复用）：
 
    ```bash
@@ -46,7 +46,7 @@
 4. 在 fork 的 **Settings → Secrets and variables → Actions** 中配置：
    - Secrets：`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`
    - Variables：`CF_NAVS_DEPLOY_PROVIDER` = `github-actions`
-   - 可选 Variable：`CF_NAVS_DEPLOY_BRANCH` = `develop`（默认）或 `main`
+   - `CF_NAVS_DEPLOY_BRANCH`：正式 fork 部署必须设置为 `main`；只有维护者自己的测试 Worker 才设置为 `develop`。workflow 未设置该变量时默认 `develop`，不要把这个默认值用于正式 fork。
 5. 在 Cloudflare 后台断开该 Worker 的 Workers Builds / Git 集成。两种方式同时开启会对同一次推送重复部署。
 6. 推送到 `CF_NAVS_DEPLOY_BRANCH`，或在 **Actions → Deploy Worker (GitHub Actions fallback) → Run workflow** 手动触发。
 7. 首轮部署完成后，按「方式二」第 5–7 步设置生产环境 `SETUP_TOKEN`，再访问 `/install` 完成初始化。Secret 更新后需要重新触发一次部署。

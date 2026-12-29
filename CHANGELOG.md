@@ -2,7 +2,7 @@
 
 > **版本规则**：本文按版本分节。`[Unreleased]` 是已在 `develop` 上交付但尚未打版本 tag 的内容。
 > 发版时把 `[Unreleased]` 标题改成 `## v<x.y.z> — <YYYY-MM-DD>`，在其上留一个新的空 `[Unreleased]`，并同步 `package.json` 的 `version`。
-> tag 打在 `develop` 上，部署来源也是 `develop`；`main` 只在维护者主动要求时作为归档快照合入，不代表线上代码。
+> `develop` 是个人测试/开发生产分支；完成验证后合入 `main`，在 `main` 上打正式版本 tag，并面向 fork 用户发布与部署。
 > 完整发版流程见 [CONTRIBUTING.md](CONTRIBUTING.md) 第 6 节。版本制之前的记录按日期分节保留，不追认版本号。
 
 ## [Unreleased]

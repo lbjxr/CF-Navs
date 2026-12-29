@@ -311,6 +311,36 @@ describe('BookmarkEditModal', () => {
     await vi.waitFor(() => expect(fetchFavicon).toHaveBeenCalledTimes(2))
   })
 
+  it('显式点击自动获取可替换已有自定义图标', async () => {
+    fetchFavicon.mockResolvedValue({ icon: 'https://github.com/favicon.ico' })
+    const onSubmit = vi.fn()
+    render(BookmarkEditModal, {
+      props: {
+        open: true,
+        mode: 'edit',
+        value: {
+          id: 9,
+          title: 'GitHub',
+          url: 'https://github.com',
+          icon: '😀',
+          icon_source: 'custom',
+          category_id: 1,
+        },
+        categories: treeCategories,
+        onSubmit,
+      },
+    })
+
+    await fireEvent.click(screen.getByTitle('自动获取'))
+    await vi.waitFor(() => expect(fetchFavicon).toHaveBeenCalledTimes(1))
+    await fireEvent.submit(document.querySelector('form.modal-form')!)
+
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      icon: 'https://github.com/favicon.ico',
+      icon_source: 'direct',
+    })
+  })
+
   it('等待自动获取图标期间手动选择的候选不会被晚到的响应覆盖', async () => {
     let resolveFavicon!: (value: { icon: string }) => void
     fetchFavicon.mockReturnValue(new Promise((resolve) => { resolveFavicon = resolve }))

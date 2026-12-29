@@ -19,7 +19,7 @@ CF-Navs 是自托管的书签导航站，部署实例通常带有管理员账号
 
 1. 维护者确认并复现，判定影响面与受影响版本。
 2. 在 `develop` 上修复，补上能失败于该缺陷的测试；涉及缓存或响应策略时同步更新 `docs/reference/API_CONTRACT.md` 与 `docs/reference/PERFORMANCE_CONTRACT.md`。
-3. 从 `develop` 发版、部署并完成部署后验证；`main` 只在维护者明确要求时作为归档快照合入，遵循 `CONTRIBUTING.md` 的分支规则。
+3. 在 `develop` 修复并完成个人测试生产环境验证；随后按 `CONTRIBUTING.md` 将已验证版本合入 `main`，从 `main` 正式发布、部署并完成部署后验证。
 4. 上线后在 `CHANGELOG.md` 中公开描述问题与修复，并致谢报告者（除非报告者希望匿名）。
 
 修复期间不会在公开 Issue、提交信息或文档中给出可直接利用的细节。

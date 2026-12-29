@@ -1,6 +1,6 @@
 # 部署后验收
 
-CF-Navs 的部署来源是 `develop`：代码推上去之后 Cloudflare 自动构建并更新站点，没有手动 deploy 步骤。本文是「推送之后怎么验收」的操作手册。
+CF-Navs 的 `develop` 是个人测试/开发生产环境：代码推上去之后 Cloudflare 自动构建并更新测试站点，没有手动 deploy 步骤。通过验收后合入 `main`，`main` 才是面向 fork 用户的正式发布与部署基线。本文主要说明 `develop` 推送后的验收；正式发布验收需把目标切换到 `main` 的正式生产站点。
 
 目标站点与凭据一律来自仓库根目录的 `verify.local.json`（已在 `.gitignore` 中），模板见 `verify.local.example.json`。**真实域名、账号、密码不写进任何会提交的文件**，本文也不例外。
 
@@ -24,7 +24,7 @@ Tier 0 之所以能无条件跑，是因为它连一次写接口都不调。唯�
 # 1. 本地闸门先过，别把已知失败推上去
 npm run type-check && npm test && npm run build
 
-# 2. 推送到 develop，Cloudflare 自动部署
+# 2. 推送到 develop，更新个人测试生产环境
 git push origin HEAD:develop
 
 # 3. 等新版本真正生效（不要凭推送成功就断定线上已更新）
@@ -40,6 +40,8 @@ npm run regression:chrome
 # 6. 性能预算
 npm run perf:audit
 ```
+
+正式发布时，先在 `develop` 完成本文验收，再将同一已验证版本合入 `main` 并部署正式站点；不要把 develop 测试站的通过结果直接当作 main 已发布的证据。
 
 第 3 步不能省。Cloudflare 的构建需要时间，推送返回成功只代表 Git 收到了提交。
 
@@ -166,7 +168,7 @@ S3 的已完成证据见 [变更记录](../../CHANGELOG.md#prob-13-自定义-js-
 - **清理结果属于测试结果**。场景全过但清理失败时报告「场景通过，清理失败」并以非零码退出，不报告完整通过。
 - 标准验收与性能审计在 `testSessions` 中记录本轮自建会话的清理数量、耗时和安全失败原因。删除本地登录状态或关闭浏览器不能代替服务端拒绝验证；单个会话失败时仍尝试剩余会话和资源清理。历史未登记会话的失效不在该结果内。
 - **密码轮换默认关闭**。`npm run regression:chrome` 原本会把管理员密码改成随机临时值再还原；进程在中途被打断时，临时密码只存在于内存里，管理员访问就永久丢失。现在需要 `REGRESSION_ALLOW_PASSWORD_ROTATION=1` 显式开启，跳过时那两条断言记为通过并在 `actual` 里标明 `skipped`。登出撤销的等价验证由 `accept:prod` 用只读方式覆盖，不需要动密码。
-- **D1 撤销迁移后的回滚不能直接切回旧 main**。develop 将新 logout tombstone 写入 D1 `session_revocations`，旧 main 只读 KV `revoked:*`；直接回滚会让仍未过期、且未被旧 KV 撤销的 token 重新可用。回滚前必须先部署同时读取 D1 的兼容版本，或轮换 JWT 签名密钥使全部旧 token 失效，再切回旧版本；随后用已登出的 token 验证受保护接口返回 401。无法完成其中一项时，继续运行 develop，不执行旧版本回滚。
+- **D1 撤销迁移后的回滚不能直接切回旧版本**。新版本将 logout tombstone 写入 D1 `session_revocations`，旧版本只读 KV `revoked:*`；直接回滚会让仍未过期、且未被旧 KV 撤销的 token 重新可用。回滚前必须先部署同时读取 D1 的兼容版本，或轮换 JWT 签名密钥使全部旧 token 失效，再切回旧版本；随后用已登出的 token 验证受保护接口返回 401。无法完成其中一项时，继续运行当前正式版本，不执行旧版本回滚。
 - 报告与日志在输出前过 `redactCredentials()`。不要把 `verify.local.json`、报告 JSON 或终端输出贴进 Issue 或提交信息。
 
 ## 7. 孤儿进程怎么清

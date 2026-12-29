@@ -41,7 +41,7 @@ REQ-15 剩余验收范围（2026-10-11 复核）：
 
 ## 3. 需要运行环境或部署后才能闭环（L1 / L3 / L4）
 
-> 部署来源是 `develop`：推送后 Cloudflare 自动构建并更新站点，没有手动 deploy 步骤。
+> `develop` 是个人测试/开发生产环境：推送后 Cloudflare 自动构建并更新测试站点。正式发布需在验证通过后合入 `main`，再由 `main` 面向 fork 用户部署。
 > **首次生产验收已完成（2026-09-05）**：`npm run accept:prod` 27/27 通过、`npm run perf:audit` 9/9 通过，
 > 被测构建 `assets/index-E5e6ANTt.js`。流程、分层与排障见 [部署后验收](guides/PRODUCTION_ACCEPTANCE.md)。
 > 下表「已验证」是注明日期的历史证据，「剩余」承载当前欠账；局部脚本通过不等于完整验收。

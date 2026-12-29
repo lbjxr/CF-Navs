@@ -143,15 +143,14 @@
     directFaviconUrl = url
     const iconAtStart = form.icon
     const iconSourceAtStart = form.icon_source
-    const hadIconAtStart = Boolean(iconAtStart.trim() || iconSourceAtStart)
     candidates = [getDirectLoadingCandidate(), ...candidates.filter((c) => c.source !== 'direct')]
     try {
       const result = await api.bookmarks.fetchFavicon(url)
       if (requestId !== directFaviconRequestId) return
       const directCandidate = getDirectCandidate(result.icon)
       candidates = [directCandidate, ...candidates.filter((c) => c.source !== 'direct')]
-      // 自动获取不覆盖打开编辑弹窗时已经存在的图标；显式点击仍可替换。
-      if (autoSelect && !hadIconAtStart && form.url.trim() === url && form.icon === iconAtStart && form.icon_source === iconSourceAtStart) {
+      // URL 失焦只更新候选；用户显式点击时才自动选中。
+      if (autoSelect && form.url.trim() === url && form.icon === iconAtStart && form.icon_source === iconSourceAtStart) {
         selectCandidate(directCandidate)
       }
     } catch {
